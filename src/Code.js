@@ -475,6 +475,30 @@ function lockRun_(fn) {
 /** 1回の実行で許す最長時間（Apps Script の上限 6 分に余裕を持たせる） */
 const SYNC_TIME_BUDGET_MS = 270000;
 
+/**
+ * Google の「短時間に作成したカレンダーまたは予定の数が多すぎます」制限（および類似のレート制限）か。
+ * 一度に大量の予定を作ると起きる。待てば解除されるので、例外にせず途中で止めて、あとで続きから再開できるようにする。
+ */
+function isRateLimit_(e) {
+  return /短時間|too many times|rate ?limit|userRateLimit|quota/i.test(String(e && e.message || e));
+}
+/** 制限に当たったときに待つ時間（ミリ秒）。順に試し、それでもだめなら諦めて途中で止める */
+const RATE_BACKOFF_MS = [20000, 45000];
+/** 予定を1件作る間隔（ミリ秒）。続けて作るほど制限にかかりやすいため、少し間をあける */
+const CREATE_PACE_MS = 500;
+
+/** fn を実行。制限に当たったら待って再試行する。それでもだめなら false（例外にしない）。それ以外のエラーは投げる。 */
+function retryOnRateLimit_(fn, t0) {
+  for (let attempt = 0; ; attempt++) {
+    try { fn(); return true; } catch (e) {
+      if (!isRateLimit_(e)) throw e;
+      const wait = RATE_BACKOFF_MS[attempt];
+      if (wait === undefined || Date.now() - t0 + wait > SYNC_TIME_BUDGET_MS) return false;
+      Utilities.sleep(wait);
+    }
+  }
+}
+
 function getTeacherCalendar_(teacherName) {
   const t = readTable_('teachers').find(x => x.name === teacherName);
   if (!t) throw new Error('教員「' + teacherName + '」が教員シートにありません');
@@ -548,7 +572,7 @@ function syncTeacher_(teacherName, from, to, events, dryRun) {
   plan.del.forEach(e => detail('delete', e.getTitle(), Utilities.formatDate(e.getStartTime(), tz_(), 'yyyy-MM-dd'), Utilities.formatDate(e.getStartTime(), tz_(), 'HH:mm'), Utilities.formatDate(e.getEndTime(), tz_(), 'HH:mm')));
 
   const result = {
-    teacher: teacherName, dryRun: !!dryRun, created: 0, updated: 0, deleted: 0, unchanged: plan.same, details: details, partial: false
+    teacher: teacherName, dryRun: !!dryRun, created: 0, updated: 0, deleted: 0, unchanged: plan.same, details: details, partial: false, rateLimited: false, remaining: 0
   };
   if (dryRun) {
     result.created = plan.create.length; result.updated = plan.update.length; result.deleted = plan.del.length;
@@ -559,11 +583,16 @@ function syncTeacher_(teacherName, from, to, events, dryRun) {
   const out = () => Date.now() - t0 > SYNC_TIME_BUDGET_MS;
   const create = ev => {
     const event = target.cal.createEvent(ev.title, toDateTime_(ev.date, ev.start), toDateTime_(ev.date, ev.end), { description: ev.description });
-    if (ev.colorId) event.setColor(String(ev.colorId));
-    event.setTag(TAG_KEY, '1');
-    event.setTag(TAG_KEY + '_key', ev.key);
-    event.setTag(TAG_KEY + '_sig', ev.sig);
-    event.setTag(TAG_KEY + '_chg', ev.changed ? '1' : '0');
+    try {
+      if (ev.colorId) event.setColor(String(ev.colorId));
+      event.setTag(TAG_KEY, '1');
+      event.setTag(TAG_KEY + '_key', ev.key);
+      event.setTag(TAG_KEY + '_sig', ev.sig);
+      event.setTag(TAG_KEY + '_chg', ev.changed ? '1' : '0');
+    } catch (e) {
+      try { event.deleteEvent(); } catch (_) { /* 目印のない予定を残さない */ }
+      throw e;
+    }
   };
   const apply = (ev, event) => {
     event.setTitle(ev.title);
@@ -573,19 +602,22 @@ function syncTeacher_(teacherName, from, to, events, dryRun) {
     event.setTag(TAG_KEY + '_sig', ev.sig);
     event.setTag(TAG_KEY + '_chg', ev.changed ? '1' : '0');
   };
-  for (const e of plan.del) {
-    if (out()) { result.partial = true; break; }
-    e.deleteEvent(); result.deleted++;
-  }
-  for (const u of plan.update) {
-    if (out()) { result.partial = true; break; }
-    if (u.recreate) { u.event.deleteEvent(); create(u.ev); } else apply(u.ev, u.event);
-    result.updated++;
-  }
-  for (const ev of plan.create) {
-    if (out()) { result.partial = true; break; }
-    create(ev); result.created++;
-  }
+  // list を順に処理する。時間切れ・制限で止まったら false（途中までの結果は残る。再実行すると続きから）
+  const run = (list, step, counter, paceMs) => {
+    for (const x of list) {
+      if (out()) { result.partial = true; return false; }
+      if (!retryOnRateLimit_(() => step(x), t0)) { result.partial = true; result.rateLimited = true; return false; }
+      result[counter]++;
+      if (paceMs) Utilities.sleep(paceMs);
+    }
+    return true;
+  };
+  run(plan.del, e => e.deleteEvent(), 'deleted', 0) &&
+    run(plan.update, u => {
+      if (u.recreate) { if (!u.gone) { u.event.deleteEvent(); u.gone = true; } create(u.ev); } else apply(u.ev, u.event);
+    }, 'updated', 0) &&
+    run(plan.create, create, 'created', CREATE_PACE_MS);
+  result.remaining = (plan.del.length - result.deleted) + (plan.update.length - result.updated) + (plan.create.length - result.created);
   return result;
 }
 
@@ -594,7 +626,7 @@ function clearTeacherEvents_(teacherName, from, to, dryRun) {
   checkRange_(from, to);
   const target = getTeacherCalendar_(teacherName);
   const events = ownedEvents_(target.cal, from, to);
-  const result = { teacher: teacherName, dryRun: !!dryRun, created: 0, updated: 0, deleted: 0, unchanged: 0, details: [], partial: false };
+  const result = { teacher: teacherName, dryRun: !!dryRun, created: 0, updated: 0, deleted: 0, unchanged: 0, details: [], partial: false, rateLimited: false };
   const t0 = Date.now();
   for (const e of events) {
     if (result.details.length < 300) {
@@ -602,7 +634,8 @@ function clearTeacherEvents_(teacherName, from, to, dryRun) {
     }
     if (dryRun) { result.deleted++; continue; }
     if (Date.now() - t0 > SYNC_TIME_BUDGET_MS) { result.partial = true; break; }
-    e.deleteEvent(); result.deleted++;
+    if (!retryOnRateLimit_(() => e.deleteEvent(), t0)) { result.partial = true; result.rateLimited = true; break; }
+    result.deleted++;
   }
   return result;
 }

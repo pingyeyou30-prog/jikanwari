@@ -143,9 +143,13 @@ class MockEvent {
   deleteEvent() { this.cal.events = this.cal.events.filter(e => e !== this); }
 }
 class MockCalendar {
-  constructor(id) { this.id = id; this.events = []; this.log = []; }
+  constructor(id) { this.id = id; this.events = []; this.log = []; this.createLimit = Infinity; this.createdCount = 0; }
+  /** テスト用: 「しばらく待った」ことにして、作成数のカウントを戻す */
+  resetLimit() { this.createdCount = 0; }
   getEvents(start, end) { return this.events.filter(e => e.start < end && e.end > start); }
   createEvent(title, start, end, opts) {
+    if (this.createdCount >= this.createLimit) throw new Error('Exception: 短時間に作成したカレンダーまたはカレンダーの予定の数が多すぎます。しばらくしてからもう一度お試しください。');
+    this.createdCount++;
     const e = new MockEvent(this, title, start, end, opts && opts.description);
     this.events.push(e); this.log.push('create'); return e;
   }
@@ -160,6 +164,7 @@ function createEnv(opts = {}) {
   const calendars = {};
   const props = {};
   const uiLog = [];
+  const sleeps = [];
 
   const builder = chain({ build() { return {}; } });
   const ui = {
@@ -189,7 +194,7 @@ function createEnv(opts = {}) {
       },
       EventColor: { ORANGE: '6' }
     },
-    Utilities: { formatDate, parseDate, getUuid: () => require('crypto').randomUUID(), sleep() {} },
+    Utilities: { formatDate, parseDate, getUuid: () => require('crypto').randomUUID(), sleep(ms) { sleeps.push(ms); } },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     Session: { getScriptTimeZone: () => tz, getActiveUser: () => ({ getEmail: () => 'teacher@example.com' }) },
@@ -202,7 +207,7 @@ function createEnv(opts = {}) {
   SOURCE_ORDER.forEach(f => vm.runInContext(fs.readFileSync(path.join(SRC, f), 'utf8'), ctx, { filename: f }));
 
   return {
-    ctx, ss, calendars, props, uiLog, MockCalendar,
+    ctx, ss, calendars, props, uiLog, sleeps, MockCalendar,
     /** サーバー関数を呼ぶ。引数・戻り値は JSON 経由（google.script.run と同じ）。 */
     call(name, ...args) {
       const out = vm.runInContext(`JSON.stringify((function(){ const r = ${name}.apply(null, JSON.parse(${JSON.stringify(JSON.stringify(args))})); return r === undefined ? null : r; })())`, ctx);

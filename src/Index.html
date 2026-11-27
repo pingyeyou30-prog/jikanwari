@@ -680,7 +680,7 @@ const S = {
   boot: null, T: null, m: null, ctx: null, tab: 'tt',
   tt: { mode: 'teacher', who: '', week: '', sel: '' },
   cnt: { termNo: 0, teacher: '' },
-  cal: { termNo: 0, merge: true, results: [], running: false },
+  cal: { termNo: 0, merge: true, future: false, results: [], running: false },
   mst: { key: 'teachers', rows: null, dirty: false },
   cld: { year: 0, termNo: 1, tool: '' }
 };
@@ -1083,8 +1083,10 @@ function viewCal() {
   if (!terms.some(t => t.no === c.termNo)) c.termNo = defaultTermNo(terms);
   let h = '<div class="panel"><h2>Googleカレンダーに授業を登録する</h2><div class="row">' +
     '<label class="f">期間<select data-ctl="k-term">' + terms.map(t => '<option value="' + t.no + '"' + (t.no === c.termNo ? ' selected' : '') + '>' + t.name + '（' + mdw(t.from) + '〜' + mdw(t.to) + '）</option>').join('') + '</select></label>' +
-    '<label class="chk"><input type="checkbox" data-ctl="k-merge"' + (c.merge ? ' checked' : '') + '> 連続する授業を1つの予定にまとめる</label></div>' +
-    '<p class="hint">このアプリが作った予定（目印つき）だけを作成・更新・削除します。本人が手で入れた予定には触れません。何度実行しても重複せず、交換などの変更は次回の同期で反映されます。</p></div>';
+    '<label class="chk"><input type="checkbox" data-ctl="k-merge"' + (c.merge ? ' checked' : '') + '> 連続する授業を1つの予定にまとめる</label>' +
+    '<label class="chk"><input type="checkbox" data-ctl="k-future"' + (c.future ? ' checked' : '') + '> 今日以降だけ（' + mdw(S.boot.today) + '〜）</label></div>' +
+    '<p class="hint">このアプリが作った予定（目印つき）だけを作成・更新・削除します。本人が手で入れた予定には触れません。何度実行しても重複せず、交換などの変更は次回の同期で反映されます。</p>' +
+    '<p class="hint">Googleカレンダーには「短時間に作れる予定の数」の制限があります。予定が多いと途中で一時停止しますが、少し待ってからもう一度「同期」を押すと<b>続きから</b>作成します（重複しません）。最初の登録で多い場合は「今日以降だけ」も使えます。</p></div>';
 
   h += '<div class="panel"><div class="row center" style="margin-bottom:10px"><h2 style="margin:0">教員ごとのカレンダー</h2><span class="spacer"></span>' +
     '<button class="btn primary" data-act="sync-all"' + (c.running ? ' disabled' : '') + '>IDのある全員を同期</button></div>';
@@ -1109,23 +1111,33 @@ function calResultsHtml() {
     return '<div class="result"><h4><b>' + esc(r.teacher) + '</b><span class="badge ' + (r.dryRun ? 'warn' : 'ok') + '">' + label + '</span>' +
       '<span class="act create">作成 ' + r.created + '</span><span class="act update">更新 ' + r.updated + '</span><span class="act delete">削除 ' + r.deleted + '</span>' +
       (r.dryRun ? '' : '<span class="muted small">変更なし ' + r.unchanged + '</span>') + '</h4>' +
-      (r.partial ? '<p class="note warn">時間切れのため途中までです。もう一度実行すると続きから処理します。</p>' : '') +
+      (r.rateLimited ? '<p class="note warn"><b>Googleカレンダーの制限により、途中で一時停止しました</b>（作成済み ' + (r.created + r.updated + r.deleted) + ' 件・残り ' + r.remaining + ' 件）。しばらく（目安: 10分〜1時間）待ってから、もう一度「同期」を押してください。続きから処理し、重複はしません。</p>'
+        : r.partial ? '<p class="note warn">時間切れのため途中までです（残り ' + r.remaining + ' 件）。もう一度実行すると続きから処理します。</p>' : '') +
+      (r.dryRun && r.created > 30 ? '<p class="note info">作成が ' + r.created + ' 件あります。Googleの制限で途中で止まることがありますが、少し待って「同期」を繰り返すと続きから作成します。</p>' : '') +
       (r.skipped && r.skipped.length ? '<p class="note warn">時刻が未設定のため登録できなかった授業: ' + r.skipped.map(s => esc(mdw(s.date) + s.period + '限 ' + s.label)).join('、') + '</p>' : '') +
       (r.details && r.details.length ? '<ul class="detail-list">' + r.details.slice(0, 120).map(d => '<li><span class="act ' + d.action + '">' + { create: '作成', update: '更新', delete: '削除' }[d.action] + '</span>' + mdw(d.date) + ' ' + esc(d.start) + '–' + esc(d.end) + '　' + esc(d.title) + '</li>').join('') + (r.details.length > 120 ? '<li class="muted">…ほか ' + (r.details.length - 120) + ' 件</li>' : '') + '</ul>' : '') + '</div>';
   }).join('') + '</div>';
 }
 
-async function runCal(action, name) {
+/** 同期する範囲（期間。「今日以降だけ」なら今日から） */
+function calRange() {
   const term = S.ctx.terms.find(t => t.no === S.cal.termNo);
-  if (!term) { toast('期間を選んでください', 'bad'); return null; }
+  if (!term) return null;
+  return { from: S.cal.future && S.boot.today > term.from ? S.boot.today : term.from, to: term.to };
+}
+
+async function runCal(action, name) {
+  const range = calRange();
+  if (!range) { toast('期間を選んでください', 'bad'); return null; }
+  if (range.from > range.to) { toast('この期間はすでに終了しています（「今日以降だけ」を外してください）', 'bad'); return null; }
   try {
     await flush();   // 入力したカレンダーIDの保存が終わってから実行する
     let res;
     if (action === 'clear' || action === 'clear-preview') {
-      res = await api(action === 'clear' ? 'api_clearRun' : 'api_clearPreview', name, term.from, term.to);
+      res = await api(action === 'clear' ? 'api_clearRun' : 'api_clearPreview', name, range.from, range.to);
     } else {
-      const built = buildEvents_(S.ctx, name, term.from, term.to, { merge: S.cal.merge });
-      res = await api(action === 'sync' ? 'api_syncRun' : 'api_syncPreview', name, term.from, term.to, built.events);
+      const built = buildEvents_(S.ctx, name, range.from, range.to, { merge: S.cal.merge });
+      res = await api(action === 'sync' ? 'api_syncRun' : 'api_syncPreview', name, range.from, range.to, built.events);
       res.skipped = built.skipped;
     }
     res.action = action; S.cal.results.unshift(res);
@@ -1137,8 +1149,9 @@ async function runCal(action, name) {
 }
 
 async function calAction(action, name) {
-  const term = S.ctx.terms.find(t => t.no === S.cal.termNo);
+  const term = calRange();
   if (action === 'clear') {
+    if (!term) return toast('期間を選んでください', 'bad');
     const pv = await runCal('clear-preview', name);
     if (!pv) { render(); return; }
     S.cal.results.shift();
@@ -1149,19 +1162,28 @@ async function calAction(action, name) {
   S.cal.running = true; render();
   const res = await runCal(action, name);
   S.cal.running = false; render();
-  if (res && !res.dryRun) toast(name + ' 先生: 作成 ' + res.created + ' / 更新 ' + res.updated + ' / 削除 ' + res.deleted, 'ok');
+  if (res && !res.dryRun) {
+    if (res.rateLimited) toast(name + ' 先生: Googleカレンダーの制限により途中で一時停止しました（残り ' + res.remaining + ' 件）。しばらく（目安: 10分〜1時間）待って、もう一度「同期」を押してください。', 'bad');
+    else toast(name + ' 先生: 作成 ' + res.created + ' / 更新 ' + res.updated + ' / 削除 ' + res.deleted, 'ok');
+  }
 }
 
 async function syncAll() {
   const targets = S.m.teachers.filter(t => t.calendarId);
-  const term = S.ctx.terms.find(t => t.no === S.cal.termNo);
+  const term = calRange();
   if (!targets.length) return toast('カレンダーIDが設定された教員がいません', 'bad');
+  if (!term) return toast('期間を選んでください', 'bad');
   const yes = await ask('全員を同期しますか？', '<p>' + mdw(term.from) + ' 〜 ' + mdw(term.to) + ' の授業を、次の教員のカレンダーに同期します。</p><p><b>' + targets.map(t => esc(t.name)).join('、') + '</b></p>', '同期する');
   if (!yes) return;
   S.cal.running = true; render();
-  for (const t of targets) { await runCal('sync', t.name); render(); }
+  let stopped = '';
+  for (const t of targets) {
+    const res = await runCal('sync', t.name); render();
+    if (res && res.rateLimited) { stopped = t.name; break; }          // 制限に当たったら、ほかの教員へ進まず止める
+  }
   S.cal.running = false; render();
-  toast('同期が完了しました', 'ok');
+  if (stopped) toast(stopped + ' 先生の途中で、Googleカレンダーの制限により一時停止しました。しばらく（目安: 10分〜1時間）待って、もう一度「IDのある全員を同期」を押してください（続きから処理します）。', 'bad');
+  else toast('同期が完了しました', 'ok');
 }
 
 /** 確認ダイアログ（Promise<boolean>） */
@@ -1444,6 +1466,7 @@ document.addEventListener('change', ev => {
     case 'n-who': S.cnt.teacher = el.value; render(); break;
     case 'k-term': S.cal.termNo = Number(el.value); render(); break;
     case 'k-merge': S.cal.merge = el.checked; break;
+    case 'k-future': S.cal.future = el.checked; break;
     case 'pick-custom': setColor(el.dataset.k === 'g' ? '学年' : '科目', el.dataset.name, el.value); break;
     case 'cld-term': S.cld.termNo = Number(el.value); render(); break;
     case 'cld-tool': S.cld.tool = el.checked ? el.dataset.v : ''; render(); break;

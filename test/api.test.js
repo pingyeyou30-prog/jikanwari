@@ -281,3 +281,45 @@ test('必須の欄が空の行は、起動時に「シート名・行番号・�
   // 問題のない状態では報告なし
   assert.deepEqual(newEnv().call('api_load').problems, []);
 });
+
+test('カレンダーの「短時間に作成しすぎ」制限: 例外にせず途中で止め、待ってから再実行すると続きから作成（重複しない）', () => {
+  const env = setup();
+  const cal = new env.MockCalendar('hirano@example.com');
+  cal.createLimit = 42;                                   // 実際に起きた「42件で上限」を再現
+  env.calendars['hirano@example.com'] = cal;
+  const from = '2026-05-25', to = '2026-07-02';
+  const ev = eventsOf(env, '平野', from, to);
+  assert.ok(ev.length > 50, '第2期の予定数: ' + ev.length);
+
+  const r1 = env.call('api_syncRun', '平野', from, to, ev);   // 例外にならない
+  assert.equal(r1.created, 42);
+  assert.equal(r1.partial, true); assert.equal(r1.rateLimited, true);
+  assert.equal(r1.remaining, ev.length - 42);
+  assert.equal(cal.events.length, 42);
+  assert.ok(cal.events.every(e => e.tags.jikanwari === '1' && e.tags.jikanwari_key), '作った予定にはすべて目印が付いている');
+  assert.ok(env.sleeps.filter(ms => ms === 500).length >= 42, '作成の間隔をあけている');
+  assert.ok(env.sleeps.includes(20000) && env.sleeps.includes(45000), '制限に当たったら待って再試行している');
+
+  // しばらく待った後にもう一度 → 続きから作成。重複しない
+  cal.resetLimit();
+  const r2 = env.call('api_syncRun', '平野', from, to, ev);
+  assert.equal(r2.created, ev.length - 42);
+  assert.equal(r2.rateLimited, false); assert.equal(r2.partial, false); assert.equal(r2.remaining, 0);
+  assert.equal(cal.events.length, ev.length);
+  assert.equal(new Set(cal.events.map(e => e.tags.jikanwari_key)).size, ev.length);
+  const r3 = env.call('api_syncRun', '平野', from, to, ev);
+  assert.deepEqual([r3.created, r3.updated, r3.deleted, r3.unchanged], [0, 0, 0, ev.length]);
+});
+
+test('カレンダーの作成制限: 待てば解除される場合は再試行で最後まで作成できる', () => {
+  const env = setup();
+  const cal = new env.MockCalendar('hirano@example.com');
+  cal.createLimit = 10; env.calendars['hirano@example.com'] = cal;
+  // 1回目の待機（sleep）のあとで制限が解除された、という状況を作る
+  const realSleep = env.ctx.Utilities.sleep;
+  env.ctx.Utilities.sleep = ms => { realSleep(ms); if (ms === 20000) cal.resetLimit(); };
+  const ev = eventsOf(env, '平野', '2026-06-01', '2026-06-12');
+  const r = env.call('api_syncRun', '平野', '2026-06-01', '2026-06-12', ev);
+  assert.equal(r.created, ev.length); assert.equal(r.rateLimited, false);
+  assert.equal(cal.events.length, ev.length);
+});
