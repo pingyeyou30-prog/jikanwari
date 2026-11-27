@@ -46,8 +46,7 @@ window.google = { script: { run: (function () {
 </script>`;
 
 function page() {
-  let html = fs.readFileSync(path.join(SRC, 'Index.html'), 'utf8');
-  html = html.replace(/<\?!= include\('(\w+)'\) \?>/g, (_, n) => fs.readFileSync(path.join(SRC, n + '.html'), 'utf8'));
+  const html = fs.readFileSync(path.join(SRC, 'Index.html'), 'utf8');
   return html.replace('</head>', SHIM + '</head>');
 }
 

@@ -54,8 +54,7 @@ Googleスプレッドシートに紐づく（コンテナバインドの）Apps 
 **A. コピー＆貼り付け（簡単）**
 
 1. 新しいGoogleスプレッドシートを作り、「拡張機能 → Apps Script」を開く。
-2. `src/` の各ファイルを同名で作成して中身を貼り付ける
-   （`Config.js` `Engine.js` `Db.js` `Calendar.js` `Export.js` `Seed.js` `Code.js` は「スクリプト」、`Index.html` `Style.html` `Client.html` は「HTML」。ファイル名は拡張子を除いて同じに）。
+2. エディタの `コード.gs` の中身を `src/Code.js` の内容で置き換え、「＋」→「HTML」で `Index` というファイルを作って `src/Index.html` の内容を貼り付ける（たった2ファイルです）。
 3. 歯車「プロジェクトの設定」→「`appsscript.json` マニフェスト ファイルをエディタで表示する」にチェックし、`src/appsscript.json` の内容で置き換える（タイムゾーン `Asia/Tokyo`・必要な権限が入っています）。
 
 **B. clasp を使う**
@@ -120,7 +119,7 @@ npm test      # 33 テスト（CSVとの一致・エンジン・API・カレン�
 npm run dev   # http://localhost:8787 — Google に接続せず、サンプルデータ入りで画面を確認
 ```
 
-* `src/Engine.js` は Google API に依存しない純粋ロジック（展開・集計・変更の適用・競合検出・カレンダー予定の生成）。
+* `src/Code.js` にサーバー側がすべて入っています（先頭から 定数・シート定義 → エンジン（Google API に依存しない純粋ロジック：展開・集計・変更の適用・競合検出・カレンダー予定の生成）→ シート読み書き → カレンダー同期 → シート出力 → サンプルデータ → メニュー/API）。画面は `src/Index.html` 1枚（CSS・JS 込み）です。
 * `dev/mock-gas.js` は SpreadsheetApp / CalendarApp などを Node 上で再現する最小限のモックで、テストとローカルサーバーが使います。
 
 ### 動作確認の範囲について

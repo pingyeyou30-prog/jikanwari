@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 
 const SRC = path.join(__dirname, '..', 'src');
-const SOURCE_ORDER = ['Config.js', 'Engine.js', 'Db.js', 'Calendar.js', 'Export.js', 'Seed.js', 'Code.js'];
+const SOURCE_ORDER = ['Code.js'];
 
 /* ---------------------------------------------------------------- タイムゾーン */
 function tzParts(ms, tz) {
@@ -195,8 +195,7 @@ function createEnv(opts = {}) {
     Session: { getScriptTimeZone: () => tz, getActiveUser: () => ({ getEmail: () => 'teacher@example.com' }) },
     ScriptApp: { getService: () => ({ getUrl: () => 'http://localhost/mock-exec' }) },
     HtmlService: {
-      createTemplateFromFile: name => ({ evaluate: () => chain({ name }) }),
-      createHtmlOutputFromFile: name => ({ getContent: () => fs.readFileSync(path.join(SRC, name + '.html'), 'utf8') })
+      createHtmlOutputFromFile: name => chain({ name })
     }
   };
   const ctx = vm.createContext(sandbox);
