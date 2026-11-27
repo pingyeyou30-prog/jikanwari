@@ -5,13 +5,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>授業時間割マネージャー</title>
-  <style>
+<style>
 :root {
   --bg: #f5f6fa; --panel: #fff; --ink: #1c2234; --muted: #647087; --line: #e2e6ef; --line-strong: #cfd6e4;
   --accent: #3b5bdb; --accent-ink: #fff; --accent-weak: #e9eefd;
   --ok: #187a49; --ok-weak: #e2f5eb; --bad: #c62828; --bad-weak: #fdeaea;
   --warn: #a95a08; --warn-weak: #fff2de; --chg: #d9480f; --chg-weak: #fff0e6;
-  --off: #eef0f5; --shadow: 0 1px 2px rgba(20, 30, 60, .06), 0 2px 8px rgba(20, 30, 60, .05);
+  --off: #eef0f5; --past-bg: #eceef3; --shadow: 0 1px 2px rgba(20, 30, 60, .06), 0 2px 8px rgba(20, 30, 60, .05);
+  --t1: #dbe7ff; --t2: #d9f2e3; --t3: #fff0c9; --t4: #ffdfe0; --t5: #e8dcff; --t6: #d3f1f4; --t7: #ffe4cf; --t8: #e5efc9; --t9: #f1d9ec;
   --radius: 10px;
   --font: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
 }
@@ -21,7 +22,8 @@
     --accent: #8ea2ff; --accent-ink: #10142a; --accent-weak: #252d4a;
     --ok: #5fd39a; --ok-weak: #153325; --bad: #ff8a8a; --bad-weak: #3a1b1d;
     --warn: #ffb766; --warn-weak: #3a2a12; --chg: #ff9a63; --chg-weak: #3b2315;
-    --off: #20263a; --shadow: none;
+    --off: #20263a; --past-bg: #232a3b; --shadow: none;
+    --t1: #27355c; --t2: #1f4333; --t3: #4a3d1c; --t4: #4d2a2c; --t5: #3b2f5c; --t6: #1d4147; --t7: #533523; --t8: #3a4520; --t9: #4b2d45;
   }
 }
 * { box-sizing: border-box; }
@@ -29,11 +31,9 @@ html, body { margin: 0; }
 body { background: var(--bg); color: var(--ink); font: 14px/1.6 var(--font); -webkit-text-size-adjust: 100%; }
 h1, h2, h3, h4 { margin: 0; line-height: 1.35; }
 button, input, select, textarea { font: inherit; color: inherit; }
-.muted { color: var(--muted); }
-.small { font-size: 12px; }
-.pad { padding: 24px; }
-.nowrap { white-space: nowrap; }
+.muted { color: var(--muted); } .small { font-size: 12px; } .nowrap { white-space: nowrap; }
 [hidden] { display: none !important; }
+kbd { border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font: 12px var(--font); background: var(--panel); }
 
 .bar { position: fixed; z-index: 60; inset: 0 0 auto 0; height: 3px; background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: slide 1s linear infinite; }
 @keyframes slide { from { background-position: -40% 0; } to { background-position: 140% 0; } }
@@ -41,30 +41,29 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .top { position: sticky; top: 0; z-index: 30; background: var(--panel); border-bottom: 1px solid var(--line); }
 .top-inner { max-width: 1320px; margin: 0 auto; padding: 8px 16px 0; display: flex; gap: 20px; align-items: flex-end; flex-wrap: wrap; }
 .top h1 { font-size: 16px; padding-bottom: 8px; letter-spacing: .02em; }
-.tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; flex: 1 1 auto; }
 .tab { appearance: none; background: none; border: 0; border-bottom: 3px solid transparent; padding: 8px 14px 9px; cursor: pointer; color: var(--muted); font-weight: 600; white-space: nowrap; border-radius: 6px 6px 0 0; }
 .tab:hover { color: var(--ink); background: var(--accent-weak); }
 .tab[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
-.tab .badge { margin-left: 6px; }
+.save { font-size: 12px; color: var(--muted); padding-bottom: 10px; }
+.save.busy { color: var(--warn); } .save.bad { color: var(--bad); font-weight: 700; }
 
 .main { max-width: 1320px; margin: 0 auto; padding: 16px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px; margin-bottom: 16px; }
 .panel h2 { font-size: 15px; margin-bottom: 10px; }
-.panel > h3 { font-size: 14px; margin: 14px 0 8px; }
 .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
 .row.center { align-items: center; }
-.grow { flex: 1 1 auto; }
 .spacer { flex: 1 1 0; }
 label.f { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); font-weight: 600; }
-label.f > input, label.f > select, label.f > textarea { font-weight: 400; color: var(--ink); }
-
-input[type=text], input[type=number], input[type=date], input[type=time], select, textarea {
+label.f > input, label.f > select { font-weight: 400; color: var(--ink); }
+label.chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+input[type=text], input[type=number], input[type=date], input[type=time], select {
   background: var(--panel); border: 1px solid var(--line-strong); border-radius: 7px; padding: 6px 9px; min-height: 34px; max-width: 100%;
 }
-input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-textarea { width: 100%; min-height: 60px; resize: vertical; }
+input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
+input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-.btn { appearance: none; cursor: pointer; border: 1px solid var(--line-strong); background: var(--panel); color: var(--ink); border-radius: 7px; padding: 6px 12px; min-height: 34px; font-weight: 600; }
+.btn { appearance: none; cursor: pointer; border: 1px solid var(--line-strong); background: var(--panel); color: var(--ink); border-radius: 7px; padding: 6px 12px; min-height: 34px; font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; }
 .btn:hover { background: var(--accent-weak); }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .btn.primary:hover { filter: brightness(1.08); }
@@ -79,41 +78,32 @@ textarea { width: 100%; min-height: 60px; resize: vertical; }
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 
 .badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 0 7px; border-radius: 999px; background: var(--accent-weak); color: var(--accent); line-height: 18px; }
-.badge.ok { background: var(--ok-weak); color: var(--ok); }
-.badge.bad { background: var(--bad-weak); color: var(--bad); }
-.badge.warn { background: var(--warn-weak); color: var(--warn); }
-.badge.chg { background: var(--chg-weak); color: var(--chg); }
-.delta { font-variant-numeric: tabular-nums; font-weight: 700; }
-.delta.pos { color: var(--ok); } .delta.neg { color: var(--bad); } .delta.zero { color: var(--muted); font-weight: 400; }
+.badge.ok { background: var(--ok-weak); color: var(--ok); } .badge.bad { background: var(--bad-weak); color: var(--bad); }
+.badge.warn { background: var(--warn-weak); color: var(--warn); } .badge.chg { background: var(--chg-weak); color: var(--chg); }
+.hint { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+.empty { text-align: center; padding: 28px 12px; color: var(--muted); }
+.note { border-radius: 8px; padding: 8px 12px; margin-top: 10px; font-size: 13px; }
+.note.info { background: var(--accent-weak); } .note.warn { background: var(--warn-weak); color: var(--warn); }
+.note.bad { background: var(--bad-weak); color: var(--bad); } .note.ok { background: var(--ok-weak); color: var(--ok); }
+.note ul { margin: 4px 0 0; padding-left: 18px; }
 
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); }
-.card .k { font-size: 12px; color: var(--muted); font-weight: 600; }
-.card .v { font-size: 26px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.card .s { font-size: 12px; color: var(--muted); }
-
-.tablewrap { overflow: auto; border: 1px solid var(--line); border-radius: 8px; max-height: 70vh; }
+.tablewrap { overflow: auto; border: 1px solid var(--line); border-radius: 8px; max-height: 74vh; }
 table.t { border-collapse: separate; border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; }
 table.t th, table.t td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 table.t thead th { position: sticky; top: 0; background: var(--bg); z-index: 2; font-size: 12px; color: var(--muted); white-space: nowrap; }
-table.t tbody tr:hover td { background: color-mix(in srgb, var(--accent-weak) 45%, transparent); }
-table.t td.num, table.t th.num { text-align: right; }
-table.t tr.open > td { background: var(--accent-weak); }
-table.t tr.detail > td { padding: 8px 10px 12px; background: var(--bg); }
-.bar-cell { position: relative; min-width: 120px; }
-.bar-cell i { position: absolute; left: 0; top: 4px; bottom: 4px; width: var(--w, 0%); background: var(--accent-weak); border-radius: 4px; z-index: 0; }
-.bar-cell span { position: relative; z-index: 1; }
-
-.chips { display: flex; flex-wrap: wrap; gap: 5px; }
-.chipd { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line-strong); border-radius: 6px; padding: 0 7px; font-size: 12px; line-height: 22px; background: var(--panel); }
-.chipd i { font-style: normal; color: var(--muted); font-size: 11px; }
-.chipd.chg { border-color: var(--chg); background: var(--chg-weak); color: var(--chg); }
 
 /* 回数表 */
-table.grid th, table.grid td { padding: 4px 8px; border-right: 1px solid var(--line); font-size: 12px; white-space: nowrap; }
-table.grid thead th { text-align: center; }
-table.grid td.chg { color: var(--chg); font-weight: 700; background: var(--chg-weak); }
-table.grid th.rowh { position: sticky; left: 0; background: var(--bg); z-index: 1; color: var(--muted); }
+table.grid th, table.grid td { padding: 4px 10px; border-right: 1px solid var(--line); font-size: 13px; white-space: nowrap; text-align: center; }
+table.grid thead th { color: var(--ink); }
+table.grid thead th.sm { font-size: 11px; color: var(--muted); font-weight: 400; line-height: 1.3; }
+table.grid th.rowh { position: sticky; left: 0; background: var(--bg); z-index: 3; color: var(--muted); font-size: 12px; text-align: left; }
+table.cnt tbody td.past { background: var(--past-bg); color: var(--muted); }
+table.cnt tbody td.today { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+table.cnt tbody td.chg { color: var(--chg); font-weight: 700; box-shadow: inset 0 -2px 0 var(--chg); }
+table.cnt tbody td.today.chg { color: var(--accent-ink); }
+.legend { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.lg { display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line-strong); margin-left: 8px; }
+.lg.past { background: var(--past-bg); } .lg.today { background: var(--accent); } .lg.chg { background: var(--chg-weak); border-color: var(--chg); }
 
 /* 週間時間割 */
 .tt { border-collapse: separate; border-spacing: 0; width: 100%; table-layout: fixed; min-width: 760px; }
@@ -122,86 +112,83 @@ table.grid th.rowh { position: sticky; left: 0; background: var(--bg); z-index: 
 .tt thead th small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; }
 .tt th.ph { width: 74px; background: var(--bg); text-align: center; font-size: 13px; }
 .tt th.ph small { display: block; font-weight: 400; color: var(--muted); font-size: 10px; }
-.tt td { height: 62px; min-width: 120px; }
+.tt td { height: 64px; min-width: 120px; }
 .tt td.off { background: repeating-linear-gradient(135deg, var(--off), var(--off) 6px, transparent 6px, transparent 12px); }
 .tt td.today, .tt th.today { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
-.lchip { display: block; width: 100%; text-align: left; cursor: pointer; border: 1px solid var(--line-strong); border-left: 4px solid var(--accent); background: var(--panel); border-radius: 6px; padding: 3px 7px; margin-bottom: 4px; line-height: 1.35; }
+.lchip { display: block; width: 100%; text-align: left; cursor: pointer; border: 1px solid var(--line-strong); border-left: 4px solid var(--accent); background: var(--panel); border-radius: 6px; padding: 3px 7px; margin-bottom: 4px; line-height: 1.35; user-select: none; }
 .lchip b { font-size: 13px; }
 .lchip small { display: block; color: var(--muted); font-size: 11px; }
 .lchip:hover { background: var(--accent-weak); }
 .lchip.chg { border-left-color: var(--chg); background: var(--chg-weak); }
 .lchip.conf { outline: 2px solid var(--bad); outline-offset: -1px; }
-.lchip.cx { cursor: pointer; border-left-color: var(--line-strong); background: transparent; color: var(--muted); }
+.lchip.sel { outline: 2px solid var(--accent); outline-offset: 1px; background: var(--accent-weak); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent); }
+.lchip.cx { border-left-color: var(--line-strong); background: transparent; color: var(--muted); cursor: context-menu; }
 .lchip.cx b { text-decoration: line-through; font-weight: 400; }
-.lchip.cx small { text-decoration: none; }
-.reason { font-size: 11px; color: var(--muted); }
 
-/* フォーム・一覧 */
-.kinds { display: flex; gap: 8px; flex-wrap: wrap; }
-.pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 12px; }
-fieldset.picker { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 12px; margin: 0; display: flex; flex-direction: column; gap: 8px; }
-fieldset.picker legend { font-weight: 700; font-size: 12px; padding: 0 6px; color: var(--accent); }
-fieldset.picker select { width: 100%; }
-.note { border-radius: 8px; padding: 8px 12px; margin-top: 10px; font-size: 13px; }
-.note.info { background: var(--accent-weak); }
-.note.warn { background: var(--warn-weak); color: var(--warn); }
-.note.bad { background: var(--bad-weak); color: var(--bad); }
-.note.ok { background: var(--ok-weak); color: var(--ok); }
-.note ul { margin: 4px 0 0; padding-left: 18px; }
+/* 右クリックメニュー・ダイアログ・通知 */
+.ctx { position: fixed; z-index: 80; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 9px; box-shadow: 0 8px 28px rgba(0, 0, 0, .25); padding: 4px; min-width: 200px; }
+.ctx button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 8px 12px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+.ctx button:hover:not(:disabled) { background: var(--accent-weak); color: var(--accent); }
+.ctx button:disabled { color: var(--muted); cursor: not-allowed; font-weight: 400; }
+.modal { position: fixed; inset: 0; z-index: 50; background: rgba(10, 15, 30, .45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.dialog { background: var(--panel); border-radius: 12px; box-shadow: 0 10px 40px rgba(0, 0, 0, .3); width: min(520px, 100%); max-height: 92vh; overflow: auto; padding: 18px 20px; }
+.dialog h3 { font-size: 16px; margin-bottom: 12px; }
+.dialog select, .dialog input[type=text] { width: 100%; }
+.dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 .ops { margin: 6px 0 0; padding: 0; list-style: none; }
 .ops li { padding: 2px 0; }
 .op-tag { display: inline-block; min-width: 2.6em; text-align: center; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 5px; margin-right: 6px; }
-.op-tag.cancel { background: var(--bad-weak); color: var(--bad); }
-.op-tag.add { background: var(--ok-weak); color: var(--ok); }
-.change { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
-.change.problem { border-color: var(--bad); }
-.change h4 { font-size: 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.op-tag.cancel { background: var(--bad-weak); color: var(--bad); } .op-tag.add { background: var(--ok-weak); color: var(--ok); }
+.toasts { position: fixed; z-index: 70; right: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 8px; max-width: min(440px, calc(100vw - 28px)); }
+.toast { background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, .25); font-size: 13px; white-space: pre-wrap; display: flex; gap: 14px; align-items: center; }
+.toast.bad { background: var(--bad); color: #fff; } .toast.ok { background: var(--ok); color: #fff; }
+.toast span { flex: 1 1 auto; }
+.toast-act { appearance: none; background: rgba(255, 255, 255, .22); border: 1px solid rgba(255, 255, 255, .6); color: inherit; font-weight: 700; border-radius: 6px; padding: 2px 10px; cursor: pointer; white-space: nowrap; }
 
+/* カレンダー連携 */
 .cal-row td { vertical-align: middle; }
 .cal-row input[type=text] { width: 100%; min-width: 240px; }
 .result { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
 .result h4 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; }
 .act { display: inline-block; min-width: 3em; text-align: center; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 5px; margin-right: 6px; }
-.act.create { background: var(--ok-weak); color: var(--ok); }
-.act.update { background: var(--warn-weak); color: var(--warn); }
-.act.delete { background: var(--bad-weak); color: var(--bad); }
+.act.create { background: var(--ok-weak); color: var(--ok); } .act.update { background: var(--warn-weak); color: var(--warn); } .act.delete { background: var(--bad-weak); color: var(--bad); }
 .detail-list { max-height: 220px; overflow: auto; margin: 8px 0 0; padding: 0; list-style: none; font-size: 12px; border-top: 1px solid var(--line); }
 .detail-list li { padding: 3px 0; border-bottom: 1px dashed var(--line); }
 
-/* マスタ編集 */
+/* マスタ（表） */
 .mst input[type=text], .mst input[type=number], .mst input[type=date], .mst input[type=time], .mst select { width: 100%; min-height: 30px; padding: 3px 6px; }
 .mst td { padding: 3px 4px; vertical-align: middle; }
 .mst th.rn, .mst td.rn { width: 36px; color: var(--muted); text-align: right; font-size: 11px; }
 .mst tr.dirty td { background: var(--warn-weak); }
-.issue { padding: 3px 0; }
 
-/* モーダル・トースト */
-.modal { position: fixed; inset: 0; z-index: 50; background: rgba(10, 15, 30, .45); display: flex; align-items: center; justify-content: center; padding: 16px; }
-.dialog { background: var(--panel); border-radius: 12px; box-shadow: 0 10px 40px rgba(0, 0, 0, .3); width: min(560px, 100%); max-height: 90vh; overflow: auto; padding: 18px 20px; }
-.dialog h3 { font-size: 16px; margin-bottom: 10px; }
-.dialog .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
-.kv { display: grid; grid-template-columns: 6em 1fr; gap: 4px 10px; margin: 0; }
-.kv dt { color: var(--muted); font-size: 12px; font-weight: 600; padding-top: 1px; }
-.kv dd { margin: 0; }
-.toasts { position: fixed; z-index: 70; right: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, calc(100vw - 28px)); }
-.toast { background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, .25); font-size: 13px; white-space: pre-wrap; }
-.toast.bad { background: var(--bad); color: #fff; }
-.toast.ok { background: var(--ok); color: #fff; }
-.empty { text-align: center; padding: 28px 12px; color: var(--muted); }
-.hint { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
-.banner { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-code { background: var(--accent-weak); border-radius: 4px; padding: 0 5px; font-size: 12px; }
+/* 期間・日程（カレンダー） */
+.cld-bar { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; margin-top: 14px; }
+.cld-bar .tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.chk.tool { border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 12px; min-height: 34px; font-weight: 600; background: var(--panel); user-select: none; }
+.chk.tool.on { background: var(--accent-weak); border-color: var(--accent); color: var(--accent); }
+.yr { min-width: 5.5em; text-align: center; }
+.lg-terms { margin: 10px 0 14px; gap: 8px; }
+.lgt { display: inline-flex; align-items: center; gap: 5px; background: var(--tc, var(--panel)); border: 1px solid var(--line-strong); border-radius: 6px; padding: 1px 8px; color: var(--ink); }
+.lgt i { font-style: normal; font-weight: 700; } .lgt.off i { color: var(--bad); } .lgt.sp i { color: var(--warn); }
+.months { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.month h4 { font-size: 13px; margin-bottom: 4px; }
+.mgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.mgrid .wd { text-align: center; font-size: 11px; color: var(--muted); }
+.mgrid .wd.sun, .cd.sun .dn { color: var(--bad); } .mgrid .wd.sat, .cd.sat .dn { color: var(--accent); }
+.cd { position: relative; appearance: none; border: 1px solid transparent; background: transparent; border-radius: 6px; min-height: 40px; padding: 2px 3px; cursor: pointer; text-align: left; color: var(--ink); }
+.cd:hover { border-color: var(--accent); }
+.cd.in { background: var(--tc); }
+.cd .dn { font-size: 13px; font-weight: 600; }
+.cd.off .dn { text-decoration: line-through; opacity: .55; }
+.cd.off { background-image: repeating-linear-gradient(135deg, var(--off), var(--off) 5px, transparent 5px, transparent 10px); }
+.cd.today { box-shadow: inset 0 0 0 2px var(--accent); }
+.cd .mk { position: absolute; right: 2px; bottom: 1px; font-style: normal; font-size: 10px; font-weight: 700; line-height: 1.2; border-radius: 3px; padding: 0 3px; }
+.cd .mk.s { background: var(--ok); color: #fff; } .cd .mk.e { background: var(--bad); color: #fff; bottom: 14px; }
+.cd .mk.s + .mk.e { bottom: 14px; }
+.cd .mk.o { color: var(--bad); right: auto; left: 3px; bottom: 1px; } .cd .mk.p { color: var(--warn); right: auto; left: 3px; }
 
-@media (max-width: 700px) {
-  .main { padding: 10px; }
-  .panel { padding: 12px; }
-  .card .v { font-size: 22px; }
-}
-@media print {
-  .top, .toasts, .bar, .no-print { display: none !important; }
-  .panel, .card { box-shadow: none; }
-  .tablewrap { max-height: none; overflow: visible; }
-}
+@media (max-width: 700px) { .main { padding: 10px; } .panel { padding: 12px; } }
+@media print { .top, .toasts, .bar, .no-print, .ctx { display: none !important; } .panel { box-shadow: none; } .tablewrap { max-height: none; overflow: visible; } }
 </style>
 </head>
 <body>
@@ -210,19 +197,354 @@ code { background: var(--accent-weak); border-radius: 4px; padding: 0 5px; font-
     <div class="top-inner">
       <h1>授業時間割マネージャー</h1>
       <nav id="tabs" class="tabs" role="tablist" aria-label="メニュー"></nav>
+      <span id="save" class="save" aria-live="polite">保存済み</span>
     </div>
   </header>
-  <main id="main" class="main"><p class="muted pad">読み込み中…</p></main>
+  <main id="main" class="main"><p class="muted" style="padding:24px">読み込み中…</p></main>
+  <div id="ctx" class="ctx" role="menu" hidden></div>
   <div id="toasts" class="toasts" aria-live="polite"></div>
   <div id="modal" class="modal" hidden></div>
-  <script>
+
+<script id="engine">
+/* ================================================================
+ * 計算エンジン（画面の中で動く純粋ロジック。Google にもブラウザの画面にも依存しない）
+ *
+ *   基本時間割（毎週のくり返し） × 期間・日程（休業日など） → 日ごとの授業コマに展開
+ *   → 変更（削除/追加）を登録順に適用 → これが「実際の時間割」
+ *
+ * 日付は 'YYYY-MM-DD'、時刻は 'HH:mm' の文字列で扱います。
+ * ============================================================== */
+const APP_TITLE = '授業時間割マネージャー';
+const WEEKDAY_CHARS = ['日', '月', '火', '水', '木', '金', '土'];
+const CHANGED_COLOR_ID = '6';          // カレンダーのオレンジ（変更された授業）
+const MAX_RANGE_DAYS = 400;
+
+/* ---------------------------------------------------------------- 日付 */
+function pad2_(n) { return (n < 10 ? '0' : '') + n; }
+function isoToDays_(iso) { const p = iso.split('-'); return Math.round(Date.UTC(+p[0], +p[1] - 1, +p[2]) / 86400000); }
+function daysToIso_(n) { const d = new Date(n * 86400000); return d.getUTCFullYear() + '-' + pad2_(d.getUTCMonth() + 1) + '-' + pad2_(d.getUTCDate()); }
+function isIso_(s) { return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && daysToIso_(isoToDays_(s)) === s; }
+function addDays_(iso, n) { return daysToIso_(isoToDays_(iso) + n); }
+function weekdayOf_(iso) { return new Date(isoToDays_(iso) * 86400000).getUTCDay(); }
+function mondayOf_(iso) { const w = weekdayOf_(iso); return addDays_(iso, w === 0 ? -6 : 1 - w); }
+function eachDate_(from, to) {
+  const out = [];
+  if (!isIso_(from) || !isIso_(to)) return out;
+  for (let i = isoToDays_(from), b = isoToDays_(to); i <= b && out.length <= MAX_RANGE_DAYS * 3; i++) out.push(daysToIso_(i));
+  return out;
+}
+/** 'M/D(曜)' */
+function fmtMD_(iso) { const p = iso.split('-'); return (+p[1]) + '/' + (+p[2]) + '(' + WEEKDAY_CHARS[weekdayOf_(iso)] + ')'; }
+function toMinutes_(hhmm) { const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm || ''); return m ? (+m[1]) * 60 + (+m[2]) : null; }
+
+/* ---------------------------------------------------------------- マスタ */
+/**
+ * サーバーから届いた表（シートの行。値は正規化済み）を、計算用の形にする。
+ * T: { teachers, courses, base, terms, days, periods, changes }
+ */
+function toMasters_(T) {
+  T = T || {};
+  const num = v => (v === '' || v == null || isNaN(Number(v))) ? null : Number(v);
+  const wd = v => (v === '' || v == null) ? -1 : WEEKDAY_CHARS.indexOf(v);
+  return {
+    teachers: (T.teachers || []).filter(r => r.name).map(r => ({ name: String(r.name), calendarId: r.calendarId || '', note: r.note || '' })),
+    courses: (T.courses || []).filter(r => r.id).map(r => {
+      const cls = r.class || '';
+      const abbr = r.abbr || r.part || r.subject || '';
+      return {
+        id: String(r.id), class: cls, subject: r.subject || '', part: r.part || '', abbr: abbr,
+        teacher: r.teacher || '', eventName: r.eventName || '', label: r.eventName || (cls + abbr) || String(r.id)
+      };
+    }),
+    base: (T.base || []).filter(r => r.weekday || r.courseId).map(r => ({
+      weekday: wd(r.weekday), period: num(r.period), courseId: r.courseId || '', from: r.from || '', to: r.to || ''
+    })),
+    terms: (T.terms || []).filter(r => num(r.no) != null).map(r => ({ no: num(r.no), name: '第' + num(r.no) + '期', from: r.from || '', to: r.to || '' })),
+    days: (T.days || []).filter(r => r.date).map(r => ({
+      date: r.date, kind: r.kind, weekday: wd(r.weekday) < 0 ? null : wd(r.weekday), lastPeriod: num(r.lastPeriod), note: r.note || ''
+    })),
+    periods: (T.periods || []).filter(r => num(r.period) != null).map(r => ({ period: num(r.period), start: r.start || '', end: r.end || '' })),
+    changes: (T.changes || []).filter(r => r.id || r.date || r.courseId).map(r => ({
+      id: String(r.id || ''), date: r.date || '', period: num(r.period),
+      op: r.op === '削除' ? 'cancel' : (r.op === '追加' ? 'add' : ''),
+      courseId: r.courseId || '', teacher: r.teacher || '', note: r.note || '', at: r.at || ''
+    }))
+  };
+}
+
+function buildCtx_(m) {
+  const ctx = {
+    m: m, courseById: {}, teacherByName: {}, baseByWd: {}, dayByDate: {}, periodByNo: {},
+    terms: m.terms.filter(t => isIso_(t.from) && isIso_(t.to) && t.from <= t.to).sort((a, b) => a.no - b.no)
+  };
+  m.courses.forEach(c => { if (!(c.id in ctx.courseById)) ctx.courseById[c.id] = c; });
+  m.teachers.forEach(t => { ctx.teacherByName[t.name] = t; });
+  m.base.forEach(b => {
+    if (b.weekday < 0 || b.period == null || !ctx.courseById[b.courseId]) return;
+    (ctx.baseByWd[b.weekday] = ctx.baseByWd[b.weekday] || []).push(b);
+  });
+  m.days.forEach(d => { if (isIso_(d.date)) ctx.dayByDate[d.date] = d; });
+  m.periods.forEach(p => { ctx.periodByNo[p.period] = p; });
+  return ctx;
+}
+
+/** その日に授業があるか。期間外・週末・休業日は授業なし。 */
+function dayStatus_(ctx, iso) {
+  const wd = weekdayOf_(iso);
+  const d = ctx.dayByDate[iso];
+  const inTerm = ctx.terms.length === 0 || ctx.terms.some(t => iso >= t.from && iso <= t.to);
+  const st = { date: iso, wd: wd, usedWd: wd, isClassDay: false, reason: '', lastPeriod: null };
+  if (d && d.kind === '休業') {
+    st.reason = d.note || '授業なし';
+  } else if (d && d.kind === '授業') {
+    st.isClassDay = true;
+    if (d.weekday != null && d.weekday >= 0) st.usedWd = d.weekday;
+    if (d.lastPeriod) st.lastPeriod = d.lastPeriod;
+    st.reason = d.note || '';
+  } else if (!inTerm) {
+    st.reason = '期間外';
+  } else if (wd === 0 || wd === 6) {
+    st.reason = '週末';
+  } else {
+    st.isClassDay = true;
+  }
+  return st;
+}
+
+/* ---------------------------------------------------------------- 展開 */
+function makeLesson_(ctx, date, period, course, teacher, source, op) {
+  const p = ctx.periodByNo[period];
+  return {
+    id: date + '|' + period + '|' + course.id,
+    date: date, wd: weekdayOf_(date), period: period,
+    courseId: course.id, class: course.class, subject: course.subject, part: course.part,
+    abbr: course.abbr, label: course.label, teacher: teacher || course.teacher,
+    source: source, changeId: op ? op.id : '', note: op ? op.note : '',
+    start: p ? p.start : '', end: p ? p.end : ''
+  };
+}
+
+function cmpLesson_(a, b) {
+  if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+  if (a.period !== b.period) return a.period - b.period;
+  if (a.class !== b.class) return a.class < b.class ? -1 : 1;
+  return a.courseId < b.courseId ? -1 : (a.courseId > b.courseId ? 1 : 0);
+}
+
+/**
+ * 期間 [from, to] の授業を展開する。
+ * 戻り値: { lessons, cancelled（変更で削除された授業・表示用）, unapplied（適用できなかった変更）, days }
+ */
+function expand_(ctx, from, to) {
+  const lessons = [], cancelled = [], unapplied = [], days = {};
+  eachDate_(from, to).forEach(iso => {
+    const st = dayStatus_(ctx, iso);
+    days[iso] = st;
+    if (!st.isClassDay) return;
+    (ctx.baseByWd[st.usedWd] || []).forEach(b => {
+      if (b.from && iso < b.from) return;
+      if (b.to && iso > b.to) return;
+      if (st.lastPeriod && b.period > st.lastPeriod) return;
+      lessons.push(makeLesson_(ctx, iso, b.period, ctx.courseById[b.courseId], '', 'base', null));
+    });
+  });
+
+  ctx.m.changes.forEach(op => {
+    if (!isIso_(op.date) || op.date < from || op.date > to) return;
+    const bad = reason => unapplied.push({ changeId: op.id, date: op.date, period: op.period, op: op.op, courseId: op.courseId, reason: reason });
+    if (!op.op) return bad('操作が「削除」「追加」のどちらでもありません');
+    if (op.period == null) return bad('時限が正しくありません');
+    const course = ctx.courseById[op.courseId];
+    if (!course) return bad('講座ID「' + op.courseId + '」が講座にありません');
+    if (op.op === 'cancel') {
+      const i = lessons.findIndex(l => l.date === op.date && l.period === op.period && l.courseId === op.courseId);
+      if (i < 0) return bad('削除する授業がありません（' + fmtMD_(op.date) + op.period + '限 ' + course.label + '）');
+      const removed = lessons.splice(i, 1)[0];
+      cancelled.push(Object.assign({}, removed, { changeId: op.id, note: op.note }));
+    } else {
+      lessons.push(makeLesson_(ctx, op.date, op.period, course, op.teacher, 'add', op));
+    }
+  });
+  lessons.sort(cmpLesson_);
+  cancelled.sort(cmpLesson_);
+  return { lessons: lessons, cancelled: cancelled, unapplied: unapplied, days: days };
+}
+
+/* ---------------------------------------------------------------- 重複チェック */
+/** 同じ日・同じ時限に、同じ教員またはクラスが複数の授業に入っていないか */
+function findConflicts_(lessons) {
+  const groups = {};
+  const put = (k, l) => { (groups[k] = groups[k] || []).push(l); };
+  lessons.forEach(l => {
+    if (l.teacher) put('t|' + l.date + '|' + l.period + '|' + l.teacher, l);
+    if (l.class) put('c|' + l.date + '|' + l.period + '|' + l.class, l);
+  });
+  const out = [];
+  Object.keys(groups).forEach(k => {
+    const g = groups[k];
+    if (g.length < 2) return;
+    const p = k.split('|');
+    out.push({
+      key: k, type: p[0] === 't' ? 'teacher' : 'class', date: p[1], period: +p[2], who: p[3],
+      message: (p[0] === 't' ? p[3] + ' 先生が' : 'クラス ' + p[3] + ' に') + fmtMD_(p[1]) + p[2] + '限で重複: ' + g.map(l => l.label).join(' / '),
+      lessonIds: g.map(l => l.id)
+    });
+  });
+  out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.period - b.period);
+  return out;
+}
+
+/**
+ * 変更（ops）を登録したらどうなるかを試算する。
+ * 戻り値: { conflicts: 新たに生じる重複, unapplied: 適用できない操作 }
+ */
+function previewOps_(ctx, ops) {
+  const dates = ops.map(o => o.date).filter(isIso_).sort();
+  if (!dates.length) return { conflicts: [], unapplied: [{ reason: '日付が正しくありません' }] };
+  const from = dates[0], to = dates[dates.length - 1];
+  const before = expand_(ctx, from, to);
+  const beforeKeys = {};
+  findConflicts_(before.lessons).forEach(c => { beforeKeys[c.key] = true; });
+  const tagged = ops.map(o => ({ id: '(試算)', date: o.date, period: Number(o.period), op: o.op, courseId: o.courseId, teacher: o.teacher || '', note: '', at: '' }));
+  const ctx2 = buildCtx_(Object.assign({}, ctx.m, { changes: ctx.m.changes.concat(tagged) }));
+  const after = expand_(ctx2, from, to);
+  return {
+    conflicts: findConflicts_(after.lessons).filter(c => !beforeKeys[c.key]),
+    unapplied: after.unapplied.filter(u => u.changeId === '(試算)')
+  };
+}
+
+/* ---------------------------------------------------------------- 変更の組み立て */
+/** 授業 l を、別の日・時限（新しい担当 teacher）へ移す操作 */
+function opsMove_(l, date, period, teacher) {
+  return [
+    { op: 'cancel', date: l.date, period: l.period, courseId: l.courseId, teacher: '' },
+    { op: 'add', date: date, period: Number(period), courseId: l.courseId, teacher: teacher || l.teacher }
+  ];
+}
+/** 2つの授業を入れ替える操作（担当者・クラスが違ってもよい） */
+function opsSwap_(a, b) {
+  return [
+    { op: 'cancel', date: a.date, period: a.period, courseId: a.courseId, teacher: '' },
+    { op: 'cancel', date: b.date, period: b.period, courseId: b.courseId, teacher: '' },
+    { op: 'add', date: b.date, period: b.period, courseId: a.courseId, teacher: a.teacher },
+    { op: 'add', date: a.date, period: a.period, courseId: b.courseId, teacher: b.teacher }
+  ];
+}
+function opsCancel_(l) { return [{ op: 'cancel', date: l.date, period: l.period, courseId: l.courseId, teacher: '' }]; }
+function opsAdd_(courseId, date, period, teacher) { return [{ op: 'add', date: date, period: Number(period), courseId: courseId, teacher: teacher || '' }]; }
+
+function nextChangeId_(rows) {
+  let max = 0;
+  rows.forEach(r => { const m = /^C-(\d+)$/.exec(r.id); if (m) max = Math.max(max, Number(m[1])); });
+  const n = String(max + 1);
+  return 'C-' + ('0000' + n).slice(-Math.max(4, n.length));
+}
+
+/** ops を「変更」シートの行にする。担当が講座の担当と同じなら担当欄は空にする。 */
+function changeRows_(ctx, ops, id, note, at) {
+  return ops.map(o => ({
+    id: id, date: o.date, period: Number(o.period), op: o.op === 'cancel' ? '削除' : '追加', courseId: o.courseId,
+    teacher: (ctx.courseById[o.courseId] && ctx.courseById[o.courseId].teacher === o.teacher) ? '' : (o.teacher || ''),
+    note: note || '', at: at || ''
+  }));
+}
+
+/* ---------------------------------------------------------------- 回数表 */
+/**
+ * 期間 [from, to] の授業を講座ごとに並べる（「第N回 → 日付」）。
+ * 同じ日に連続する同じ講座の授業は1つにまとめ、periods に時限を入れる。
+ */
+function courseEntries_(ctx, from, to) {
+  const act = expand_(ctx, from, to);
+  const courses = ctx.m.courses.map(c => ({
+    courseId: c.id, label: c.label, class: c.class, subject: c.subject, part: c.part, abbr: c.abbr,
+    teacher: c.teacher, count: 0, days: 0, entries: [], teachers: {}
+  }));
+  const byId = {};
+  courses.forEach(c => { if (!(c.courseId in byId)) byId[c.courseId] = c; });
+  act.lessons.forEach(l => {
+    const c = byId[l.courseId]; if (!c) return;
+    c.count++;
+    c.teachers[l.teacher] = (c.teachers[l.teacher] || 0) + 1;
+    const last = c.entries[c.entries.length - 1];
+    if (last && last.date === l.date) {
+      last.periods.push(l.period);
+      if (l.source === 'add') last.changed = true;
+    } else {
+      c.entries.push({ date: l.date, text: fmtMD_(l.date), periods: [l.period], abbr: l.abbr, changed: l.source === 'add', note: l.note });
+    }
+  });
+  courses.forEach(c => { c.days = c.entries.length; });
+  return { from: from, to: to, total: act.lessons.length, courses: courses, unapplied: act.unapplied };
+}
+
+/* ---------------------------------------------------------------- カレンダー予定 */
+function hash_(str) {
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(16);
+}
+
+/**
+ * 教員 teacher の授業を、カレンダーに登録する予定の一覧にする。
+ *   opts.merge = true … 連続する同じ講座の授業（休み時間のみを挟む）を1つの予定にまとめる
+ */
+function buildEvents_(ctx, teacher, from, to, opts) {
+  opts = opts || {};
+  const mine = expand_(ctx, from, to).lessons.filter(l => l.teacher === teacher);
+  const skipped = [], raw = [];
+  let cur = null;
+  mine.forEach(l => {
+    if (toMinutes_(l.start) == null || toMinutes_(l.end) == null) {
+      skipped.push({ date: l.date, period: l.period, label: l.label, reason: '時限' + l.period + 'の時刻が未設定' });
+      return;
+    }
+    const gap = cur ? toMinutes_(l.start) - toMinutes_(cur.end) : 0;
+    if (opts.merge && cur && cur.date === l.date && cur.courseId === l.courseId && cur.lastPeriod + 1 === l.period && gap >= 0 && gap <= 15) {
+      cur.end = l.end; cur.lastPeriod = l.period; cur.periods.push(l.period);
+      if (l.source === 'add') cur.changed = true;
+      if (l.note && cur.notes.indexOf(l.note) < 0) cur.notes.push(l.note);
+    } else {
+      cur = {
+        date: l.date, courseId: l.courseId, label: l.label, class: l.class, subject: l.subject, part: l.part,
+        start: l.start, end: l.end, periods: [l.period], lastPeriod: l.period,
+        changed: l.source === 'add', notes: l.note ? [l.note] : []
+      };
+      raw.push(cur);
+    }
+  });
+  const events = raw.map(e => {
+    const per = e.periods.length > 1 ? e.periods[0] + '〜' + e.periods[e.periods.length - 1] + '限' : e.periods[0] + '限';
+    const lines = [
+      '科目: ' + e.subject + (e.part ? '（' + e.part + '）' : ''),
+      e.class ? 'クラス: ' + e.class : '',
+      '時限: ' + per + '（' + e.start + '〜' + e.end + '）'
+    ];
+    if (e.changed || e.notes.length) lines.push('【時間割変更】' + (e.notes.join(' / ') || '変更あり'));
+    lines.push('', '※「' + APP_TITLE + '」が自動作成した予定です');
+    const description = lines.filter((x, i) => x !== '' || i > 0).join('\n');
+    const colorId = e.changed ? CHANGED_COLOR_ID : '';
+    return {
+      key: e.date + '|' + e.courseId + '|' + e.periods[0],
+      title: e.label, date: e.date, start: e.start, end: e.end, periods: e.periods,
+      description: description, colorId: colorId, changed: e.changed,
+      sig: hash_([e.label, e.date, e.start, e.end, description, colorId].join('\u0001'))
+    };
+  });
+  return { events: events, skipped: skipped };
+}
+</script>
+<script>
 (function () {
 'use strict';
 
 /* =========================================================== 基本ユーティリティ */
-const DAYCH = ['日', '月', '火', '水', '木', '金', '土'];
 const $ = (s, el) => (el || document).querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uniq = a => a.filter((v, i) => v !== '' && a.indexOf(v) === i);
+const mdw = fmtMD_;
+const isIso = isIso_;
 
 let busyN = 0;
 function busy(d) { busyN += d; $('#bar').hidden = busyN <= 0; }
@@ -237,566 +559,432 @@ function api(name, ...args) {
   });
 }
 
-function isoToDays(iso) { const p = iso.split('-'); return Math.round(Date.UTC(+p[0], +p[1] - 1, +p[2]) / 864e5); }
-function daysToIso(n) { const d = new Date(n * 864e5); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0'); }
-const addDays = (iso, n) => daysToIso(isoToDays(iso) + n);
-const wdOf = iso => new Date(isoToDays(iso) * 864e5).getUTCDay();
-const mondayOf = iso => { const w = wdOf(iso); return addDays(iso, w === 0 ? -6 : 1 - w); };
-const md = iso => { const p = iso.split('-'); return (+p[1]) + '/' + (+p[2]); };
-const mdw = iso => md(iso) + '(' + DAYCH[wdOf(iso)] + ')';
-const isIso = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
-
-function toast(msg, kind) {
+function toast(msg, kind, action) {
   const el = document.createElement('div');
   el.className = 'toast ' + (kind || '');
-  el.textContent = msg;
+  const sp = document.createElement('span'); sp.textContent = msg; el.appendChild(sp);
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'toast-act'; b.textContent = action.label;
+    b.onclick = () => { el.remove(); action.fn(); };
+    el.appendChild(b);
+  }
   $('#toasts').appendChild(el);
-  setTimeout(() => el.remove(), kind === 'bad' ? 8000 : 3500);
+  setTimeout(() => el.remove(), action || kind === 'bad' ? 8000 : 3000);
 }
 const fail = e => toast(e.message || String(e), 'bad');
 
-/* ---- ダイアログ */
-let askResolve = null;
+function nowStr() {
+  const d = new Date();
+  return d.getFullYear() + '-' + pad2_(d.getMonth() + 1) + '-' + pad2_(d.getDate()) + ' ' + pad2_(d.getHours()) + ':' + pad2_(d.getMinutes());
+}
+
+/* =========================================================== 状態とデータ */
+const TABS = [['tt', '時間割'], ['cnt', '授業時数'], ['cal', 'カレンダー連携'], ['mst', 'マスタ']];
+const S = {
+  boot: null, T: null, m: null, ctx: null, tab: 'tt',
+  tt: { mode: 'teacher', who: '', week: '', sel: '' },
+  cnt: { termNo: 0, teacher: '' },
+  cal: { termNo: 0, merge: true, results: [], running: false },
+  mst: { key: 'teachers', rows: null, dirty: false },
+  cld: { year: 0, termNo: 1, tool: '' }
+};
+let D = null;          // 開いているダイアログの状態
+let ctxItems = [];     // 右クリックメニューの項目
+
+function rebuild() { S.m = toMasters_(S.T); S.ctx = buildCtx_(S.m); }
+
+/* ---- 保存（画面は即座に更新し、サーバーへの保存はあとから順に行う） */
+const dirtyKeys = new Set();
+let saving = false, idleWaiters = [], saveErr = '';
+function setSaveState() {
+  const el = $('#save');
+  if (!el) return;
+  if (saving || dirtyKeys.size) { el.textContent = '保存中…'; el.className = 'save busy'; }
+  else if (saveErr) { el.textContent = '保存に失敗'; el.className = 'save bad'; }
+  else { el.textContent = '保存済み'; el.className = 'save'; }
+}
+function persist(key) { dirtyKeys.add(key); setSaveState(); if (!saving) pump(); }
+async function pump() {
+  saving = true; setSaveState();
+  try {
+    while (dirtyKeys.size) {
+      const key = dirtyKeys.values().next().value;
+      dirtyKeys.delete(key);
+      await api('api_saveTable', key, S.T[key]);
+    }
+    saveErr = '';
+  } catch (e) {
+    saveErr = e.message; dirtyKeys.clear();
+    toast('保存に失敗しました: ' + e.message + '\nページを再読み込みして、内容を確認してください。', 'bad');
+  }
+  saving = false; setSaveState();
+  const w = idleWaiters; idleWaiters = []; w.forEach(f => f());
+}
+const flush = () => (saving || dirtyKeys.size) ? new Promise(r => idleWaiters.push(r)) : Promise.resolve();
+
+/** 表 key を更新したあとに呼ぶ（再計算 → 再描画 → 保存） */
+function commit(key) { rebuild(); persist(key); render(); }
+
+/* =========================================================== 画面の骨格 */
+function render() {
+  $('#tabs').innerHTML = TABS.map(([k, l]) => '<button class="tab" role="tab" data-act="tab" data-v="' + k + '" aria-selected="' + (S.tab === k) + '">' + l + '</button>').join('');
+  const empty = !S.m.courses.length && !S.m.teachers.length && !S.m.base.length;
+  const v = { tt: viewTT, cnt: viewCnt, cal: viewCal, mst: viewMst }[S.tab];
+  $('#main').innerHTML = empty && S.tab !== 'mst' ? viewWelcome() : v();
+}
+
+function viewWelcome() {
+  return '<div class="panel"><h2>はじめに</h2><p>まだデータがありません。次のどちらかで始められます。</p>' +
+    '<div class="row" style="margin:10px 0 16px"><button class="btn primary" data-act="sample">サンプルデータを読み込む（国語科4名・2026年度1学期）</button>' +
+    '<button class="btn" data-act="tab" data-v="mst">自分のデータを入力する</button></div>' +
+    '<ol><li>マスタ →「教員」「講座」「時限」「基本時間割」を登録します。</li><li>マスタ →「期間・日程」のカレンダーで、期間の初日・最終日と授業なしの日を設定します。</li></ol>' +
+    '<p class="hint">データはスプレッドシートの同名のシートに保存されます。</p></div>';
+}
+
+/* =========================================================== 時間割 */
+function ttOptions() {
+  if (S.tt.mode === 'teacher') return S.m.teachers.map(t => t.name);
+  if (S.tt.mode === 'class') return uniq(S.m.courses.map(c => c.class));
+  return [];
+}
+function ttMatch(l) { const t = S.tt; return t.mode === 'all' || (t.mode === 'teacher' ? l.teacher === t.who : l.class === t.who); }
+function ttData() { return expand_(S.ctx, S.tt.week, addDays_(S.tt.week, 6)); }
+
+function viewTT() {
+  const t = S.tt, b = S.boot;
+  const opts = ttOptions();
+  if (t.mode !== 'all' && opts.indexOf(t.who) < 0) t.who = opts[0] || '';
+  const d = ttData();
+
+  let h = '<div class="panel no-print"><div class="row center">' +
+    '<div class="seg">' + [['teacher', '教員別'], ['class', 'クラス別'], ['all', '全体']].map(([k, l]) => '<button data-act="tmode" data-v="' + k + '" aria-pressed="' + (t.mode === k) + '">' + l + '</button>').join('') + '</div>' +
+    (t.mode === 'all' ? '' : '<select data-ctl="t-who" aria-label="対象">' + opts.map(o => '<option' + (o === t.who ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + '</select>') +
+    '<span class="spacer"></span>' +
+    '<button class="btn" data-act="tweek" data-v="-7">◀ 前週</button><button class="btn" data-act="tweek" data-v="0">今週</button><button class="btn" data-act="tweek" data-v="7">翌週 ▶</button>' +
+    '<input type="date" data-ctl="t-date" value="' + esc(t.week) + '" aria-label="週を指定"></div>' +
+    '<p class="hint"><b>' + mdw(t.week) + ' 〜 ' + mdw(addDays_(t.week, 6)) + '</b>　／　コマをクリックして選び、<kbd>Delete</kbd> で削除。<b>右クリック</b>で「コマを追加」「他のコマと交換」。' +
+    '<span class="badge chg">変更</span> は交換・追加された授業、<s>取り消し線</s> は削除された授業です。</p></div>';
+
+  const dates = [0, 1, 2, 3, 4, 5, 6].map(i => addDays_(t.week, i));
+  const show = dates.filter((dt, i) => i < 5 || d.lessons.some(l => l.date === dt) || d.days[dt].isClassDay);
+  const conf = new Set(); findConflicts_(d.lessons).forEach(c => c.lessonIds.forEach(id => conf.add(id)));
+  const cell = {};
+  const at = (dt, p) => (cell[dt + '|' + p] = cell[dt + '|' + p] || { l: [], c: [] });
+  d.lessons.filter(ttMatch).forEach(l => at(l.date, l.period).l.push(l));
+  d.cancelled.filter(ttMatch).forEach(l => at(l.date, l.period).c.push(l));
+  const periods = S.m.periods.map(p => ({ no: p.period, start: p.start, end: p.end }));
+  [...d.lessons, ...d.cancelled].forEach(l => { if (!periods.some(p => p.no === l.period)) periods.push({ no: l.period, start: '', end: '' }); });
+  periods.sort((x, y) => x.no - y.no);
+  const maxP = Math.max(6, ...d.lessons.map(l => l.period), ...d.cancelled.map(l => l.period));
+  const sub = l => t.mode === 'teacher' ? l.subject + (l.part ? '・' + l.part : '') : l.teacher;
+
+  h += '<div class="panel" style="padding:0"><div class="tablewrap" style="border:0"><table class="tt"><thead><tr><th class="ph"></th>' +
+    show.map(dt => {
+      const s = d.days[dt];
+      return '<th class="' + (dt === b.today ? 'today' : '') + '">' + mdw(dt) + (s.isClassDay ? (s.lastPeriod ? '<small>' + s.lastPeriod + '限まで</small>' : '') : '<small>' + esc(s.reason || '授業なし') + '</small>') + '</th>';
+    }).join('') + '</tr></thead><tbody>' +
+    periods.filter(p => p.no <= maxP).map(p => '<tr><th class="ph">' + p.no + '限' + (p.start ? '<small>' + esc(p.start) + '–' + esc(p.end) + '</small>' : '') + '</th>' +
+      show.map(dt => {
+        const s = d.days[dt], c = cell[dt + '|' + p.no] || { l: [], c: [] };
+        return '<td data-date="' + dt + '" data-p="' + p.no + '" class="' + (!s.isClassDay && !c.l.length ? 'off' : '') + (dt === b.today ? ' today' : '') + '">' +
+          c.l.map(l => '<button class="lchip' + (l.source === 'add' ? ' chg' : '') + (conf.has(l.id) ? ' conf' : '') + (t.sel === l.id ? ' sel' : '') + '" data-lid="' + esc(l.id) + '" title="' + esc(l.note || '') + '"><b>' + esc(t.mode === 'class' ? l.abbr : l.label) + '</b><small>' + esc(sub(l)) + (l.source === 'add' ? ' ・変更' : '') + (l.note ? ' ・' + esc(l.note) : '') + '</small></button>').join('') +
+          c.c.map(l => '<button class="lchip cx" data-gid="' + esc(l.id) + '" title="' + esc(l.note || '') + '"><b>' + esc(t.mode === 'class' ? l.abbr : l.label) + '</b><small>' + esc(l.note || '削除') + '</small></button>').join('') + '</td>';
+      }).join('') + '</tr>').join('') + '</tbody></table></div></div>';
+
+  const confs = findConflicts_(d.lessons);
+  if (confs.length) h += '<div class="note bad no-print"><b>重複があります</b><ul>' + confs.map(c => '<li>' + esc(c.message) + '</li>').join('') + '</ul></div>';
+  if (d.unapplied.length) h += '<div class="note warn no-print"><b>適用できない変更があります</b><ul>' + d.unapplied.map(u => '<li>' + esc(u.changeId) + ': ' + esc(u.reason) + '</li>').join('') + '</ul></div>';
+  return h;
+}
+
+/* ---- 変更の記録（追加・削除・取り消し。いずれも画面を先に更新し、保存はあとから） */
+function applyOps(ops, note, message) {
+  const id = nextChangeId_(S.T.changes);
+  S.T.changes = S.T.changes.concat(changeRows_(S.ctx, ops, id, note, nowStr()));
+  commit('changes');
+  toast(message, 'ok', { label: '元に戻す', fn: () => { S.T.changes = S.T.changes.filter(r => r.id !== id); commit('changes'); } });
+}
+
+function deleteLesson(l) {
+  S.tt.sel = '';
+  const label = mdw(l.date) + l.period + '限 ' + l.label;
+  if (l.source === 'add') {
+    // 変更で追加された授業の削除 = その「追加」の記録を消す
+    const rows = S.T.changes;
+    const i = rows.findIndex(r => r.id === l.changeId && r.op === '追加' && r.date === l.date && Number(r.period) === l.period && r.courseId === l.courseId);
+    if (i >= 0) {
+      const row = rows[i];
+      S.T.changes = rows.filter((_, k) => k !== i);
+      commit('changes');
+      toast(label + ' を削除しました', 'ok', { label: '元に戻す', fn: () => { const a = S.T.changes.slice(); a.splice(Math.min(i, a.length), 0, row); S.T.changes = a; commit('changes'); } });
+      return;
+    }
+  }
+  applyOps(opsCancel_(l), '', label + ' を削除しました');
+}
+
+/** 変更IDの記録をまとめて取り消す（交換を元に戻す） */
+function revokeChange(id) {
+  const removed = [];
+  S.T.changes.forEach((r, i) => { if (r.id === id) removed.push({ i, r }); });
+  if (!removed.length) return;
+  S.T.changes = S.T.changes.filter(r => r.id !== id);
+  commit('changes');
+  toast('変更 ' + id + ' を取り消しました', 'ok', { label: '元に戻す', fn: () => { const a = S.T.changes.slice(); removed.forEach(x => a.splice(Math.min(x.i, a.length), 0, x.r)); S.T.changes = a; commit('changes'); } });
+}
+
+/* ---- 右クリックメニュー */
+function openCtx(x, y, items) {
+  ctxItems = items;
+  const c = $('#ctx');
+  c.innerHTML = items.map((it, i) => '<button data-ci="' + i + '"' + (it.disabled ? ' disabled' : '') + '>' + esc(it.label) + '</button>').join('');
+  c.hidden = false;
+  const w = c.offsetWidth, h = c.offsetHeight;
+  c.style.left = Math.max(4, Math.min(x, window.innerWidth - w - 4)) + 'px';
+  c.style.top = Math.max(4, Math.min(y, window.innerHeight - h - 4)) + 'px';
+}
+function closeCtx() { $('#ctx').hidden = true; }
+
+/** 右クリック（スマホ等ではダブルクリック／ダブルタップ）でメニューを開く */
+function onCtx(ev) {
+  if (S.tab !== 'tt' || !$('#modal').hidden) return;
+  const td = ev.target.closest('td[data-date]');
+  if (!td) return;
+  ev.preventDefault();
+  const date = td.dataset.date, period = Number(td.dataset.p);
+  const d = ttData();
+  const chip = ev.target.closest('.lchip');
+  let lesson = null, changeId = '';
+  if (chip && chip.dataset.lid) {
+    lesson = d.lessons.find(l => l.id === chip.dataset.lid) || null;
+    if (lesson) { S.tt.sel = lesson.id; render(); if (lesson.source === 'add') changeId = lesson.changeId; }
+  } else if (chip && chip.dataset.gid) {
+    const g = d.cancelled.find(l => l.id === chip.dataset.gid);
+    if (g) changeId = g.changeId;
+  } else {
+    const here = d.lessons.filter(l => l.date === date && l.period === period && ttMatch(l));
+    if (here.length === 1) lesson = here[0];
+  }
+  const items = [
+    { label: 'コマを追加', fn: () => openAdd(date, period) },
+    { label: '他のコマと交換', disabled: !lesson, fn: () => openSwap(lesson) }
+  ];
+  if (changeId) items.push({ label: 'この変更を取り消す（' + changeId + '）', fn: () => revokeChange(changeId) });
+  openCtx(ev.clientX, ev.clientY, items);
+}
+document.addEventListener('contextmenu', onCtx);
+document.addEventListener('dblclick', onCtx);
+
+/* ---- ダイアログ（コマを追加 / 他のコマと交換） */
 function openModal(html) {
   const m = $('#modal');
   m.innerHTML = '<div class="dialog" role="dialog" aria-modal="true">' + html + '</div>';
   m.hidden = false;
-  const f = m.querySelector('[autofocus]') || m.querySelector('button');
+  const f = m.querySelector('[autofocus]') || m.querySelector('select, input, button');
   if (f) f.focus();
 }
-function closeModal() {
-  $('#modal').hidden = true; $('#modal').innerHTML = '';
-  if (askResolve) { const r = askResolve; askResolve = null; r(false); }
+function closeModal() { $('#modal').hidden = true; $('#modal').innerHTML = ''; D = null; }
+
+function periodOptions(val) {
+  return S.m.periods.slice().sort((a, b) => a.period - b.period).map(p => '<option value="' + p.period + '"' + (Number(val) === p.period ? ' selected' : '') + '>' + p.period + '限（' + esc(p.start) + '〜' + esc(p.end) + '）</option>').join('');
 }
-function ask(title, bodyHtml, okLabel, danger) {
-  return new Promise(res => {
-    openModal('<h3>' + esc(title) + '</h3><div>' + bodyHtml + '</div><div class="actions"><button class="btn" data-act="modal-no">キャンセル</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" data-act="modal-yes" autofocus>' + esc(okLabel || 'OK') + '</button></div>');
-    askResolve = res;
-  });
+function teacherOptions(val, blank) {
+  return '<option value="">' + esc(blank) + '</option>' + S.m.teachers.map(t => '<option' + (val === t.name ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('');
 }
 
-function getPath(o, path) { return path.split('.').reduce((a, k) => (a == null ? a : a[k]), o); }
-function setPath(o, path, v) {
-  const ks = path.split('.'); const last = ks.pop();
-  ks.reduce((a, k) => a[k], o)[last] = v;
+function openAdd(date, period) {
+  const t = S.tt, cs = S.m.courses;
+  const pref = t.mode === 'teacher' ? cs.filter(c => c.teacher === t.who) : t.mode === 'class' ? cs.filter(c => c.class === t.who) : [];
+  D = { type: 'add', date, period, courseId: (pref[0] || cs[0] || {}).id || '', teacher: '', note: '' };
+  renderDlg();
 }
 
-/* =========================================================== 状態 */
-const TABS = [['counts', '授業時数'], ['tt', '時間割'], ['changes', '変更・交換'], ['cal', 'カレンダー連携'], ['masters', 'マスタ']];
-const S = {
-  boot: null, tab: 'counts',
-  counts: { termIdx: 0, from: '', to: '', view: 'courses', data: null, loading: false, open: {}, filter: { teacher: '', subject: '' } },
-  tt: { mode: 'teacher', who: '', week: '', data: null, loading: false },
-  chg: { list: null, form: null, pv: null, pvToken: 0 },
-  cal: { termIdx: 0, from: '', to: '', merge: true, results: [], running: false, draft: {} },
-  mst: { key: 'teachers', rows: null, dirty: false },
-  cache: { day: {} }
-};
-
-function invalidate() {
-  S.counts.data = null; S.tt.data = null; S.chg.list = null; S.cache.day = {};
-}
-
-function defaultTermIdx() {
-  const t = S.boot.terms, today = S.boot.today;
-  let i = t.findIndex(x => x.from <= today && today <= x.to);
-  if (i < 0) i = t.findIndex(x => x.from > today);
-  if (i < 0) i = t.length - 1;
-  return i < 0 ? 'custom' : i;
-}
-function rangeOf(st) {
-  if (String(st.termIdx) === 'custom') return { from: st.from, to: st.to };
-  const t = S.boot.terms[st.termIdx];
-  return t ? { from: t.from, to: t.to } : { from: st.from, to: st.to };
-}
-function setDefaults() {
-  const b = S.boot;
-  S.counts.termIdx = S.cal.termIdx = defaultTermIdx();
-  S.counts.from = S.cal.from = b.today; S.counts.to = S.cal.to = addDays(b.today, 27);
-  const r = rangeOf(S.counts);
-  const inTerm = b.terms.some(t => t.from <= b.today && b.today <= t.to);
-  S.tt.week = mondayOf(inTerm || !r.from ? b.today : (b.today < r.from ? r.from : r.to));
-  const first = b.teachers[0];
-  S.tt.who = first ? first.name : '';
-}
-
-/* =========================================================== 画面の骨格 */
-function renderTabs() {
-  const issues = S.boot.issues.filter(i => i.level === 'error').length;
-  $('#tabs').innerHTML = TABS.map(([k, label]) =>
-    '<button class="tab" role="tab" data-act="tab" data-v="' + k + '" aria-selected="' + (S.tab === k) + '">' + label +
-    (k === 'masters' && issues ? '<span class="badge bad">' + issues + '</span>' : '') + '</button>').join('');
-}
-
-function renderMain() {
-  renderTabs();
-  const v = { counts: viewCounts, tt: viewTT, changes: viewChanges, cal: viewCal, masters: viewMasters }[S.tab];
-  const welcome = S.boot.isEmpty && S.tab !== 'masters';
-  $('#main').innerHTML = welcome ? viewWelcome() : issueBanner() + v();
-  if (S.tab === 'changes' && !welcome) { renderPreview(); }
-}
-
-function issueBanner() {
-  const errs = S.boot.issues.filter(i => i.level === 'error');
-  const warns = S.boot.issues.filter(i => i.level !== 'error');
-  if (!errs.length && !warns.length) return '';
-  return '<div class="note ' + (errs.length ? 'bad' : 'warn') + ' banner" style="margin:0 0 12px">' +
-    '<span>データに ' + (errs.length ? '<b>エラー ' + errs.length + ' 件</b>' : '') + (errs.length && warns.length ? '・' : '') + (warns.length ? '注意 ' + warns.length + ' 件' : '') + ' の指摘があります。</span>' +
-    '<button class="btn sm" data-act="issues">内容を見る</button></div>';
-}
-
-function viewWelcome() {
-  return '<div class="panel"><h2>はじめに</h2>' +
-    '<p>まだデータがありません。次のどちらかで始められます。</p>' +
-    '<div class="row" style="margin:10px 0 16px"><button class="btn primary" data-act="sample">サンプルデータを読み込む（国語科4名・2026年度1学期）</button>' +
-    '<button class="btn" data-act="tab" data-v="masters">自分のデータを入力する</button></div>' +
-    '<ol><li><b>教員</b>（担当者）を登録します。</li><li><b>講座</b>（クラス×科目・担当教員）を登録します。</li><li><b>時限</b>の時刻、<b>期間</b>（授業時数を数える単位）、<b>日程</b>（休業日など）を登録します。</li><li><b>基本時間割</b>（毎週くり返す時間割）を登録します。</li></ol>' +
-    '<p class="hint">これらはスプレッドシートの同名のシートに保存されます。シートを直接編集しても構いません。</p></div>';
-}
-
-/* =========================================================== 授業時数 */
-function fmtDelta(n) {
-  if (!n) return '<span class="delta zero">—</span>';
-  return '<span class="delta ' + (n > 0 ? 'pos' : 'neg') + '">' + (n > 0 ? '+' : '') + n + '</span>';
-}
-
-function termSelect(st, ctl) {
-  const b = S.boot;
-  return '<label class="f">期間<select data-ctl="' + ctl + '-term">' +
-    b.terms.map((t, i) => '<option value="' + i + '"' + (String(st.termIdx) === String(i) ? ' selected' : '') + '>' + esc(t.name) + '（' + mdw(t.from) + '〜' + mdw(t.to) + '）</option>').join('') +
-    '<option value="custom"' + (String(st.termIdx) === 'custom' ? ' selected' : '') + '>日付を指定…</option></select></label>' +
-    (String(st.termIdx) === 'custom'
-      ? '<label class="f">開始<input type="date" data-ctl="' + ctl + '-from" value="' + esc(st.from) + '"></label><label class="f">終了<input type="date" data-ctl="' + ctl + '-to" value="' + esc(st.to) + '"></label>'
-      : '');
-}
-
-async function loadCounts() {
-  const r = rangeOf(S.counts);
-  if (!isIso(r.from) || !isIso(r.to)) { S.counts.data = null; return renderMain(); }
-  S.counts.loading = true; renderMain();
-  try { S.counts.data = await api('api_counts', r.from, r.to); } catch (e) { fail(e); S.counts.data = null; }
-  S.counts.loading = false; renderMain();
-}
-
-function viewCounts() {
-  const c = S.counts, d = c.data;
-  let h = '<div class="panel no-print"><div class="row">' + termSelect(c, 'c') +
-    '<span class="spacer"></span>' +
-    '<button class="btn" data-act="export"' + (d ? '' : ' disabled') + '>シートに出力</button>' +
-    '<button class="btn" data-act="print">印刷</button></div>' +
-    '<p class="hint">授業時数は「基本時間割 × 日程」に、登録済みの変更（交換・休講・補講）を反映した実際のコマ数です。「基本」は変更がなかった場合の数、「増減」はその差です。</p></div>';
-  if (!d) return h + '<div class="panel empty">' + (c.loading ? '集計中…' : '期間を選んでください') + '</div>';
-
-  h += '<div class="cards">' +
-    '<div class="card"><div class="k">授業時数（合計）</div><div class="v">' + d.total + '</div><div class="s">' + mdw(d.from) + ' 〜 ' + mdw(d.to) + '</div></div>' +
-    '<div class="card"><div class="k">基本時間割どおりなら</div><div class="v">' + d.baseTotal + '</div><div class="s">変更による増減 ' + fmtDelta(d.total - d.baseTotal) + '</div></div>' +
-    '<div class="card"><div class="k">授業日数</div><div class="v">' + d.teachingDays + '</div><div class="s">休業日・週末を除く</div></div>' +
-    '<div class="card"><div class="k">講座数</div><div class="v">' + d.courses.filter(x => x.count > 0).length + '</div><div class="s">授業のある講座</div></div></div>';
-  if (d.unapplied && d.unapplied.length) {
-    h += '<div class="note bad" style="margin:0 0 12px">適用されていない変更が ' + d.unapplied.length + ' 件あります（「変更・交換」タブで確認してください）。</div>';
-  }
-
-  const views = [['courses', '講座別'], ['subjects', '科目別'], ['teachers', '担当者別'], ['classes', 'クラス別'], ['grid', '回数表（第N回の日付）']];
-  h += '<div class="panel"><div class="row center no-print" style="margin-bottom:12px"><div class="seg">' +
-    views.map(([k, l]) => '<button data-act="cview" data-v="' + k + '" aria-pressed="' + (c.view === k) + '">' + l + '</button>').join('') + '</div>';
-  if (c.view === 'courses' || c.view === 'grid') {
-    h += '<label class="f" style="flex-direction:row;align-items:center;gap:6px">担当<select data-ctl="c-teacher"><option value="">すべて</option>' +
-      S.boot.teachers.map(t => '<option' + (c.filter.teacher === t.name ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select></label>' +
-      '<label class="f" style="flex-direction:row;align-items:center;gap:6px">科目<select data-ctl="c-subject"><option value="">すべて</option>' +
-      S.boot.subjects.map(s => '<option' + (c.filter.subject === s ? ' selected' : '') + '>' + esc(s) + '</option>').join('') + '</select></label>';
-  }
-  h += '</div>';
-  h += { courses: countsCourses, subjects: countsSubjects, teachers: countsTeachers, classes: countsClasses, grid: countsGrid }[c.view](d);
-  return h + '</div>';
-}
-
-function filteredCourses(d) {
-  const f = S.counts.filter;
-  return d.courses.filter(c => (!f.teacher || c.teacher === f.teacher || c.teachers[f.teacher]) && (!f.subject || c.subject === f.subject));
-}
-
-function countsCourses(d) {
-  const rows = filteredCourses(d);
-  if (!rows.length) return '<div class="empty">該当する講座がありません</div>';
-  const max = Math.max(1, ...rows.map(c => c.count));
-  let sum = 0, base = 0;
-  const body = rows.map(c => {
-    sum += c.count; base += c.base;
-    const open = !!S.counts.open[c.courseId];
-    const others = Object.keys(c.teachers).filter(n => n !== c.teacher).map(n => esc(n) + ' ' + c.teachers[n] + '回');
-    let r = '<tr class="' + (open ? 'open' : '') + '" style="cursor:pointer" data-act="toggle" data-id="' + esc(c.courseId) + '">' +
-      '<td>' + esc(c.subject) + (c.part ? '<span class="muted">（' + esc(c.part) + '）</span>' : '') + '</td>' +
-      '<td>' + esc(c.class) + '</td><td><b>' + esc(c.label) + '</b></td>' +
-      '<td>' + esc(c.teacher) + (others.length ? ' <span class="badge warn" title="担当を変更した授業">' + others.join('・') + '</span>' : '') + '</td>' +
-      '<td class="bar-cell"><i style="--w:' + Math.round(c.count / max * 100) + '%"></i><span><b>' + c.count + '</b></span></td>' +
-      '<td class="num">' + c.base + '</td><td class="num">' + fmtDelta(c.delta) + '</td><td class="num">' + c.days + '</td>' +
-      '<td class="muted nowrap">' + (open ? '▾' : '▸') + '</td></tr>';
-    if (open) {
-      r += '<tr class="detail"><td colspan="9">' + (c.entries.length
-        ? '<div class="chips">' + c.entries.map((e, i) => '<span class="chipd' + (e.changed ? ' chg' : '') + '" title="' + esc(e.note || '') + '"><i>' + (i + 1) + '</i>' + esc(e.text) + (e.periods.length > 1 ? ' <i>×' + e.periods.length + '</i>' : '') + '</span>').join('') + '</div>'
-        : '<span class="muted">この期間に授業はありません</span>') + '</td></tr>';
-    }
-    return r;
-  }).join('');
-  return '<div class="tablewrap"><table class="t"><thead><tr><th>科目</th><th>クラス</th><th>講座</th><th>担当</th><th>授業時数</th><th class="num">基本</th><th class="num">増減</th><th class="num">実施日数</th><th></th></tr></thead><tbody>' + body +
-    '<tr><td colspan="4"><b>合計</b></td><td class="num"><b>' + sum + '</b></td><td class="num">' + base + '</td><td class="num">' + fmtDelta(sum - base) + '</td><td colspan="2"></td></tr></tbody></table></div>' +
-    '<p class="hint">行をクリックすると、第N回の授業日が開きます（オレンジは変更で追加された授業）。</p>';
-}
-
-function aggTable(list, label, extra) {
-  const rows = list.filter(a => a.count || a.base);
-  if (!rows.length) return '<div class="empty">データがありません</div>';
-  const max = Math.max(1, ...rows.map(a => a.count));
-  return '<div class="tablewrap"><table class="t"><thead><tr><th>' + label + '</th><th class="num">授業時数</th><th class="num">基本</th><th class="num">増減</th>' + (extra ? '<th>内訳</th>' : '') + '</tr></thead><tbody>' +
-    rows.map(a => '<tr><td><b>' + esc(a.name) + '</b></td><td class="bar-cell"><i style="--w:' + Math.round(a.count / max * 100) + '%"></i><span><b>' + a.count + '</b></span></td><td class="num">' + a.base + '</td><td class="num">' + fmtDelta(a.delta) + '</td>' +
-      (extra ? '<td class="small muted">' + Object.keys(a.bySubject).map(s => esc(s) + ' ' + a.bySubject[s]).join(' ／ ') + '</td>' : '') + '</tr>').join('') +
-    '<tr><td><b>合計</b></td><td class="num"><b>' + rows.reduce((x, a) => x + a.count, 0) + '</b></td><td class="num">' + rows.reduce((x, a) => x + a.base, 0) + '</td><td colspan="' + (extra ? 2 : 1) + '"></td></tr></tbody></table></div>';
-}
-const countsSubjects = d => aggTable(d.subjects, '科目');
-const countsTeachers = d => aggTable(d.teachers, '担当者', true);
-const countsClasses = d => aggTable(d.classes, 'クラス', true);
-
-function countsGrid(d) {
-  const rows = filteredCourses(d).filter(c => c.count > 0);
-  if (!rows.length) return '<div class="empty">該当する講座がありません</div>';
-  const n = Math.max(...rows.map(c => c.entries.length));
-  let h = '<div class="tablewrap"><table class="t grid"><thead><tr><th class="rowh"></th>' + rows.map(c => '<th>' + esc(c.abbr) + '</th>').join('') + '</tr>' +
-    '<tr><th class="rowh">科目</th>' + rows.map(c => '<th>' + esc(c.subject) + '</th>').join('') + '</tr>' +
-    '<tr><th class="rowh">クラス</th>' + rows.map(c => '<th>' + esc(c.class || '—') + '</th>').join('') + '</tr>' +
-    '<tr><th class="rowh">授業時数</th>' + rows.map(c => '<th>' + c.count + (c.days !== c.count ? '<small class="muted">（' + c.days + '日）</small>' : '') + '</th>').join('') + '</tr></thead><tbody>';
-  for (let i = 0; i < n; i++) {
-    h += '<tr><th class="rowh">第' + (i + 1) + '回</th>' + rows.map(c => {
-      const e = c.entries[i];
-      return e ? '<td class="' + (e.changed ? 'chg' : '') + '" title="' + esc(e.note || '') + '">' + esc(e.text) + esc(c.abbr) + (e.periods.length > 1 ? ' ×' + e.periods.length : '') + '</td>' : '<td></td>';
-    }).join('') + '</tr>';
-  }
-  return h + '</tbody></table></div><p class="hint">元のスプレッドシートの上段と同じ並びです（連続する授業は「×2」でまとめています）。</p>';
-}
-
-/* =========================================================== 時間割（週間） */
-async function loadTT() {
-  S.tt.loading = true; renderMain();
-  try { S.tt.data = await api('api_timetable', S.tt.week, addDays(S.tt.week, 6)); } catch (e) { fail(e); S.tt.data = null; }
-  S.tt.loading = false; renderMain();
-}
-
-function ttWhoOptions() {
-  if (S.tt.mode === 'teacher') return S.boot.teachers.map(t => t.name);
-  if (S.tt.mode === 'class') return S.boot.classes;
-  return [];
-}
-
-function viewTT() {
-  const t = S.tt, b = S.boot, d = t.data;
-  const opts = ttWhoOptions();
-  if (t.mode !== 'all' && opts.indexOf(t.who) < 0) t.who = opts[0] || '';
-  let h = '<div class="panel no-print"><div class="row center">' +
-    '<div class="seg"><button data-act="tmode" data-v="teacher" aria-pressed="' + (t.mode === 'teacher') + '">教員別</button><button data-act="tmode" data-v="class" aria-pressed="' + (t.mode === 'class') + '">クラス別</button><button data-act="tmode" data-v="all" aria-pressed="' + (t.mode === 'all') + '">全体</button></div>' +
-    (t.mode === 'all' ? '' : '<label class="f" style="flex-direction:row;align-items:center;gap:6px"><select data-ctl="t-who">' + opts.map(o => '<option' + (o === t.who ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + '</select></label>') +
-    '<span class="spacer"></span>' +
-    '<button class="btn" data-act="tweek" data-v="-7">◀ 前週</button><button class="btn" data-act="tweek" data-v="0">今週</button><button class="btn" data-act="tweek" data-v="7">翌週 ▶</button>' +
-    '<input type="date" data-ctl="t-date" value="' + esc(t.week) + '" aria-label="週を指定"></div>' +
-    '<p class="hint">' + mdw(t.week) + ' 〜 ' + mdw(addDays(t.week, 6)) + '　／　コマをクリックすると、交換・移動・休講の登録ができます。<span class="badge chg">変更</span>は交換などで追加された授業、<s>取り消し線</s>は変更で削除された授業です。</p></div>';
-  if (!d) return h + '<div class="panel empty">' + (t.loading ? '読み込み中…' : '読み込めませんでした') + '</div>';
-
-  const dates = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(t.week, i));
-  const show = dates.filter((dt, i) => i < 5 || d.lessons.some(l => l.date === dt) || (d.days[dt] && d.days[dt].isClassDay));
-  const match = l => t.mode === 'all' || (t.mode === 'teacher' ? l.teacher === t.who : l.class === t.who);
-  const conf = new Set(); d.conflicts.forEach(c => c.lessonIds.forEach(id => conf.add(id)));
-  const idx = {};
-  d.lessons.filter(match).forEach(l => { (idx[l.date + '|' + l.period] = idx[l.date + '|' + l.period] || { l: [], c: [] }).l.push(l); });
-  d.cancelled.filter(match).forEach(l => { (idx[l.date + '|' + l.period] = idx[l.date + '|' + l.period] || { l: [], c: [] }).c.push(l); });
-  const periods = b.periods.map(p => ({ no: p.period, start: p.start, end: p.end }));
-  [...d.lessons, ...d.cancelled].forEach(l => { if (!periods.some(p => p.no === l.period)) periods.push({ no: l.period, start: '', end: '' }); });
-  periods.sort((x, y) => x.no - y.no);
-  const maxP = Math.max(0, ...d.lessons.map(l => l.period), ...d.cancelled.map(l => l.period));
-  const shownPeriods = periods.filter(p => p.no <= Math.max(maxP, 6));
-
-  const sub = l => t.mode === 'teacher' ? l.subject + (l.part ? '・' + l.part : '') : l.teacher;
-  h += '<div class="panel" style="padding:0"><div class="tablewrap" style="border:0"><table class="tt"><thead><tr><th class="ph"></th>' +
-    show.map(dt => {
-      const s = d.days[dt] || {};
-      return '<th class="' + (dt === b.today ? 'today' : '') + '">' + mdw(dt) + (s.isClassDay ? (s.reason ? '<small>' + esc(s.reason) + '</small>' : (s.lastPeriod ? '<small>' + s.lastPeriod + '限まで</small>' : '')) : '<small>' + esc(s.reason || '授業なし') + '</small>') + '</th>';
-    }).join('') + '</tr></thead><tbody>' +
-    shownPeriods.map(p => '<tr><th class="ph">' + p.no + '限' + (p.start ? '<small>' + p.start + '–' + p.end + '</small>' : '') + '</th>' +
-      show.map(dt => {
-        const s = d.days[dt] || {};
-        const cell = idx[dt + '|' + p.no] || { l: [], c: [] };
-        const cls = (!s.isClassDay && !cell.l.length ? 'off' : '') + (dt === b.today ? ' today' : '');
-        return '<td class="' + cls + '">' +
-          cell.l.map(l => '<button class="lchip' + (l.source === 'add' ? ' chg' : '') + (conf.has(l.id) ? ' conf' : '') + '" data-act="lesson" data-id="' + esc(l.id) + '" title="' + esc(l.note || '') + '"><b>' + esc(t.mode === 'class' ? l.abbr : l.label) + '</b><small>' + esc(sub(l)) + (l.source === 'add' ? ' ・変更' : '') + '</small></button>').join('') +
-          cell.c.map(l => '<button class="lchip cx" data-act="cancelled" data-id="' + esc(l.id) + '" title="' + esc(l.note || '') + '"><b>' + esc(t.mode === 'class' ? l.abbr : l.label) + '</b><small>' + esc(l.note || '変更で削除') + '</small></button>').join('') +
-          '</td>';
-      }).join('') + '</tr>').join('') + '</tbody></table></div></div>';
-  if (d.conflicts.length) {
-    h += '<div class="note bad no-print"><b>重複があります</b><ul>' + d.conflicts.map(c => '<li>' + esc(c.message) + '</li>').join('') + '</ul></div>';
-  }
-  return h;
-}
-
-function lessonById(id) { return S.tt.data && S.tt.data.lessons.find(l => l.id === id); }
-
-function openLesson(id) {
-  const l = lessonById(id);
+function openSwap(l) {
   if (!l) return;
-  openModal('<h3>' + esc(l.label) + '　<span class="muted" style="font-weight:400">' + mdw(l.date) + ' ' + l.period + '限</span></h3>' +
-    '<dl class="kv"><dt>科目</dt><dd>' + esc(l.subject) + (l.part ? '（' + esc(l.part) + '）' : '') + '</dd><dt>クラス</dt><dd>' + esc(l.class || '—') + '</dd><dt>担当</dt><dd>' + esc(l.teacher) + '</dd>' +
-    '<dt>時間</dt><dd>' + (l.start ? esc(l.start) + '〜' + esc(l.end) : '—') + '</dd>' +
-    (l.source === 'add' ? '<dt>変更</dt><dd><span class="badge chg">変更で追加</span> ' + esc(l.changeId) + (l.note ? '　' + esc(l.note) : '') + '</dd>' : '') + '</dl>' +
-    '<div class="actions"><button class="btn" data-act="modal-no">閉じる</button>' +
-    '<button class="btn" data-act="start" data-k="cancel" data-id="' + esc(id) + '">休講にする</button>' +
-    '<button class="btn" data-act="start" data-k="move" data-id="' + esc(id) + '">別のコマへ移動</button>' +
-    '<button class="btn primary" data-act="start" data-k="swap" data-id="' + esc(id) + '">他の授業と交換</button></div>');
+  D = { type: 'swap', a: l, mode: 'own', date: l.date, bId: '', toDate: l.date, toPeriod: l.period, note: '' };
+  renderDlg();
 }
 
-function openCancelled(id) {
-  const c = S.tt.data.cancelled.find(x => x.id === id);
-  if (!c) return;
-  openModal('<h3><s>' + esc(c.label) + '</s>　<span class="muted" style="font-weight:400">' + mdw(c.date) + ' ' + c.period + '限</span></h3>' +
-    '<p>この授業は変更 <b>' + esc(c.changeId) + '</b> により、このコマから外れています。</p>' + (c.note ? '<p class="note info">' + esc(c.note) + '</p>' : '') +
-    '<div class="actions"><button class="btn" data-act="modal-no">閉じる</button><button class="btn primary" data-act="tab" data-v="changes">変更・交換を開く</button></div>');
-}
-
-/* =========================================================== 変更・交換 */
-const KIND_LABEL = { swap: '交換（授業どうしを入れ替え）', move: '移動（他教科の先生との交換・空きコマへ）', cancel: '休講', add: '補講（追加）' };
-const keyOf = l => l.period + '|' + l.courseId;
-
-function newForm(kind) {
-  const d = S.tt.week || S.boot.today;
-  return { kind: kind || 'swap', note: '', a: { date: d, who: '', key: '' }, b: { date: d, who: '', key: '' }, to: { date: d, period: '' }, newTeacher: '', add: { courseId: '', date: d, period: '', teacher: '' } };
-}
-
-async function ensureDay(date) {
-  if (!isIso(date) || S.cache.day[date]) return;
-  try { S.cache.day[date] = (await api('api_timetable', date, date)).lessons; } catch (e) { fail(e); S.cache.day[date] = []; }
-}
-const lessonOfPicker = p => (S.cache.day[p.date] || []).find(l => keyOf(l) === p.key);
-
-async function loadChanges() {
-  if (!S.chg.form) S.chg.form = newForm('swap');
-  const f = S.chg.form;
-  await Promise.all([ensureDay(f.a.date), f.kind === 'swap' ? ensureDay(f.b.date) : null]);
-  try { S.chg.list = await api('api_changes'); } catch (e) { fail(e); S.chg.list = []; }
-  renderMain();
-  schedulePreview();
-}
-
-function pickerHtml(path, p, legend) {
-  const lessons = S.cache.day[p.date];
-  const opts = (lessons || []).filter(l => !p.who || l.teacher === p.who);
-  return '<fieldset class="picker"><legend>' + legend + '</legend><div class="row">' +
-    '<label class="f">日付<input type="date" data-bind="' + path + '.date" value="' + esc(p.date) + '"></label>' +
-    '<label class="f">教員で絞る<select data-bind="' + path + '.who"><option value="">全員</option>' + S.boot.teachers.map(t => '<option' + (p.who === t.name ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select></label></div>' +
-    '<label class="f">授業<select data-bind="' + path + '.key"><option value="">' + (lessons ? (opts.length ? '選択してください' : 'この日の授業はありません') : '日付を選んでください') + '</option>' +
-    opts.map(l => '<option value="' + esc(keyOf(l)) + '"' + (p.key === keyOf(l) ? ' selected' : '') + '>' + l.period + '限　' + esc(l.label) + '（' + esc(l.teacher) + '）' + (l.source === 'add' ? '・変更' : '') + '</option>').join('') + '</select></label>' +
-    (p.date ? '<span class="small muted">' + (isIso(p.date) ? mdw(p.date) : '') + '</span>' : '') + '</fieldset>';
-}
-
-function periodSelect(path, val) {
-  return '<select data-bind="' + path + '"><option value="">選択</option>' + S.boot.periods.map(p => '<option value="' + p.period + '"' + (String(val) === String(p.period) ? ' selected' : '') + '>' + p.period + '限（' + p.start + '〜' + p.end + '）</option>').join('') + '</select>';
-}
-function teacherSelect(path, val, blank) {
-  return '<select data-bind="' + path + '"><option value="">' + blank + '</option>' + S.boot.teachers.map(t => '<option' + (val === t.name ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>';
-}
-
-function formHtml() {
-  const f = S.chg.form;
-  let h = '<div class="kinds">' + Object.keys(KIND_LABEL).map(k => '<button class="btn' + (f.kind === k ? ' primary' : '') + '" data-act="kind" data-v="' + k + '">' + KIND_LABEL[k] + '</button>').join('') + '</div>';
-  if (f.kind === 'swap') {
-    h += '<p class="hint">交換する2つの授業を選びます（担当者・クラスが違っても構いません）。それぞれの授業が、相手の日付・時限に移ります。</p><div class="pickers">' + pickerHtml('a', f.a, '授業 A') + pickerHtml('b', f.b, '授業 B') + '</div>';
-  } else if (f.kind === 'move') {
-    h += '<p class="hint">自分たちの授業を別の日・時限へ移します。移動先にあった他教科の授業（相手の先生）は管理対象外なので、相手先は備考に書いてください。</p>' +
-      '<div class="pickers">' + pickerHtml('a', f.a, '移動する授業') +
-      '<fieldset class="picker"><legend>移動先</legend><div class="row"><label class="f">日付<input type="date" data-bind="to.date" value="' + esc(f.to.date) + '"></label><label class="f">時限' + periodSelect('to.period', f.to.period) + '</label></div>' +
-      '<label class="f">担当を変更する場合（代講など）' + teacherSelect('newTeacher', f.newTeacher, '変更しない') + '</label></fieldset></div>';
-  } else if (f.kind === 'cancel') {
-    h += '<p class="hint">その授業を、実施しないコマにします（授業時数からも引かれます）。</p><div class="pickers">' + pickerHtml('a', f.a, '休講にする授業') + '</div>';
-  } else {
-    h += '<p class="hint">講座・日付・時限を指定して授業を追加します（補講・行事のかわりの授業など）。</p>' +
-      '<div class="pickers"><fieldset class="picker"><legend>追加する授業</legend><label class="f">講座<select data-bind="add.courseId"><option value="">選択してください</option>' +
-      S.boot.courses.map(c => '<option value="' + esc(c.id) + '"' + (f.add.courseId === c.id ? ' selected' : '') + '>' + esc(c.label) + '　' + esc(c.subject) + (c.part ? '（' + esc(c.part) + '）' : '') + '・' + esc(c.teacher) + '</option>').join('') + '</select></label>' +
-      '<div class="row"><label class="f">日付<input type="date" data-bind="add.date" value="' + esc(f.add.date) + '"></label><label class="f">時限' + periodSelect('add.period', f.add.period) + '</label></div>' +
-      '<label class="f">担当（講座の担当と違う場合）' + teacherSelect('add.teacher', f.add.teacher, '講座の担当どおり') + '</label></fieldset></div>';
+/** ダイアログの内容から、登録する操作を組み立てる */
+function dlgOps() {
+  if (!D) return { error: '' };
+  if (D.type === 'add') {
+    if (!D.courseId) return { error: '講座を選んでください' };
+    if (!isIso(D.date)) return { error: '日付を入力してください' };
+    return { ops: opsAdd_(D.courseId, D.date, D.period, D.teacher), note: D.note.trim(), msg: mdw(D.date) + D.period + '限に追加しました' };
   }
-  h += '<label class="f" style="margin-top:12px">相手先・備考（カレンダーの説明欄と時間割に表示されます）<input type="text" data-note="1" value="' + esc(f.note) + '" placeholder="例: 田部先生 政経と交換"></label>';
-  return h;
-}
-
-function viewChanges() {
-  const list = S.chg.list;
-  let h = '<div class="panel"><h2>変更を登録する</h2><div id="chg-form">' + formHtml() + '</div>' +
-    '<div id="chg-preview"></div>' +
-    '<div class="row" style="margin-top:12px"><button class="btn primary" id="chg-save" data-act="save-change" disabled>この変更を登録</button><button class="btn" data-act="reset-form">入力をクリア</button></div></div>';
-  h += '<div class="panel"><h2>登録済みの変更' + (list ? '（' + list.length + '件）' : '') + '</h2>';
-  if (!list) h += '<div class="empty">読み込み中…</div>';
-  else if (!list.length) h += '<div class="empty">まだ変更はありません</div>';
-  else {
-    h += list.map(g => '<div class="change' + (g.hasProblem ? ' problem' : '') + '"><h4><span class="badge">' + esc(g.id) + '</span>' +
-      '<span>' + (g.from ? mdw(g.from) + (g.to !== g.from ? ' 〜 ' + mdw(g.to) : '') : '') + '</span>' +
-      (g.note ? '<span>' + esc(g.note) + '</span>' : '<span class="muted">（備考なし）</span>') +
-      (g.hasProblem ? '<span class="badge bad">適用できない操作あり</span>' : '') +
-      '<span class="spacer"></span><button class="btn sm danger" data-act="del-change" data-id="' + esc(g.id) + '">取り消す</button></h4>' +
-      '<ul class="ops">' + g.ops.map(o => '<li><span class="op-tag ' + (o.op || '') + '">' + (o.op === 'cancel' ? '削除' : o.op === 'add' ? '追加' : '?') + '</span>' +
-        (isIso(o.date) ? mdw(o.date) : esc(o.date || '日付なし')) + ' ' + o.period + '限　' + esc(o.label) + '（' + esc(o.teacher) + '）' +
-        (o.problem ? ' <span class="badge bad">' + esc(o.problem) + '</span>' : '') + '</li>').join('') + '</ul></div>').join('');
-    h += '<p class="hint">「取り消す」と、その変更の記録が削除され、時間割・授業時数は元の状態に戻ります（Googleカレンダーは再同期で反映されます）。</p>';
+  const a = D.a;
+  if (D.mode === 'own') {
+    const b = isIso(D.date) ? expand_(S.ctx, D.date, D.date).lessons.find(l => l.id === D.bId) : null;
+    if (!b) return { error: '交換する相手の授業を選んでください' };
+    return { ops: opsSwap_(a, b), note: D.note.trim(), msg: a.label + ' と ' + b.label + ' を交換しました' };
   }
-  return h + '</div>';
-}
-
-/** フォームの内容を、サーバーに送る操作の一覧にする */
-function buildOps(f) {
-  const note = f.note.trim();
-  const mk = (op, date, period, courseId, teacher) => ({ op: op, date: date, period: Number(period), courseId: courseId, teacher: teacher || '', note: note });
-  if (f.kind === 'add') {
-    if (!f.add.courseId) return { error: '講座を選んでください' };
-    if (!isIso(f.add.date)) return { error: '日付を入力してください' };
-    if (!f.add.period) return { error: '時限を選んでください' };
-    return { ops: [mk('add', f.add.date, f.add.period, f.add.courseId, f.add.teacher)] };
-  }
-  const A = lessonOfPicker(f.a);
-  if (!A) return { error: (f.kind === 'swap' ? '授業 A' : '授業') + 'を選んでください' };
-  if (f.kind === 'cancel') return { ops: [mk('cancel', A.date, A.period, A.courseId)] };
-  if (f.kind === 'move') {
-    if (!isIso(f.to.date) || !f.to.period) return { error: '移動先の日付と時限を選んでください' };
-    if (f.to.date === A.date && Number(f.to.period) === A.period) return { error: '移動先が元と同じコマです' };
-    return { ops: [mk('cancel', A.date, A.period, A.courseId), mk('add', f.to.date, f.to.period, A.courseId, f.newTeacher || A.teacher)] };
-  }
-  const B = lessonOfPicker(f.b);
-  if (!B) return { error: '授業 B を選んでください' };
-  if (A.date === B.date && A.period === B.period) return { error: '授業 A と B が同じコマです' };
-  return { ops: [
-    mk('cancel', A.date, A.period, A.courseId), mk('cancel', B.date, B.period, B.courseId),
-    mk('add', B.date, B.period, A.courseId, A.teacher), mk('add', A.date, A.period, B.courseId, B.teacher)
-  ] };
+  if (!isIso(D.toDate)) return { error: '移す先の日付を入力してください' };
+  if (D.toDate === a.date && Number(D.toPeriod) === a.period) return { error: '移す先が元と同じコマです' };
+  return { ops: opsMove_(a, D.toDate, D.toPeriod, a.teacher), note: D.note.trim() || '他教科と交換', msg: a.label + ' を ' + mdw(D.toDate) + D.toPeriod + '限へ移しました' };
 }
 
 function opLine(o) {
-  const c = S.boot.courses.find(x => x.id === o.courseId);
-  return '<li><span class="op-tag ' + o.op + '">' + (o.op === 'cancel' ? '削除' : '追加') + '</span>' + mdw(o.date) + ' ' + o.period + '限　' + esc(c ? c.label : o.courseId) + (o.teacher ? '（' + esc(o.teacher) + '）' : (c ? '（' + esc(c.teacher) + '）' : '')) + '</li>';
+  const c = S.ctx.courseById[o.courseId];
+  return '<li><span class="op-tag ' + o.op + '">' + (o.op === 'cancel' ? '削除' : '追加') + '</span>' + mdw(o.date) + ' ' + o.period + '限　' + esc(c ? c.label : o.courseId) + '（' + esc(o.teacher || (c ? c.teacher : '')) + '）</li>';
 }
 
-function renderPreview() {
-  const box = $('#chg-preview'), btn = $('#chg-save');
-  if (!box) return;
-  const pv = S.chg.pv;
-  let h = '', ok = false;
-  if (!pv) h = '';
-  else if (pv.error) h = '<div class="note info">' + esc(pv.error) + '</div>';
-  else {
-    const r = pv.r;
-    h = '<div class="note info"><b>登録される内容</b><ul class="ops">' + pv.ops.map(opLine).join('') + '</ul></div>';
-    if (r.unapplied.length) h += '<div class="note bad"><b>登録できません</b><ul>' + r.unapplied.map(u => '<li>' + esc(u.reason) + '</li>').join('') + '</ul></div>';
-    else {
-      ok = true;
-      if (r.conflicts.length) h += '<div class="note warn"><b>この変更で重複が生じます</b>（登録は可能です）<ul>' + r.conflicts.map(c => '<li>' + esc(c.message) + '</li>').join('') + '</ul></div>';
-      else h += '<div class="note ok">重複はありません。</div>';
+function dlgPreview() {
+  const r = dlgOps();
+  if (r.error !== undefined) return { html: r.error ? '<div class="note info">' + esc(r.error) + '</div>' : '', ok: false };
+  const pv = previewOps_(S.ctx, r.ops);
+  let h = '<div class="note info"><b>登録される内容</b><ul class="ops">' + r.ops.map(opLine).join('') + '</ul></div>';
+  if (pv.unapplied.length) return { html: h + '<div class="note bad"><b>登録できません</b><ul>' + pv.unapplied.map(u => '<li>' + esc(u.reason) + '</li>').join('') + '</ul></div>', ok: false };
+  h += pv.conflicts.length
+    ? '<div class="note warn"><b>この変更で重複が生じます</b>（登録は可能です）<ul>' + pv.conflicts.map(c => '<li>' + esc(c.message) + '</li>').join('') + '</ul></div>'
+    : '<div class="note ok">重複はありません。</div>';
+  return { html: h, ok: true };
+}
+
+function renderDlg() {
+  let h = '<form id="dlg" autocomplete="off">';
+  if (D.type === 'add') {
+    const t = S.tt, cs = S.m.courses;
+    const pref = t.mode === 'teacher' ? cs.filter(c => c.teacher === t.who) : t.mode === 'class' ? cs.filter(c => c.class === t.who) : [];
+    const rest = cs.filter(c => pref.indexOf(c) < 0);
+    const opt = c => '<option value="' + esc(c.id) + '"' + (D.courseId === c.id ? ' selected' : '') + '>' + esc(c.label) + '　' + esc(c.subject) + (c.part ? '（' + esc(c.part) + '）' : '') + '・' + esc(c.teacher) + '</option>';
+    h += '<h3>コマを追加</h3><div class="row"><label class="f">日付<input type="date" data-d="date" value="' + esc(D.date) + '" required></label>' +
+      '<label class="f">時限<select data-d="period">' + periodOptions(D.period) + '</select></label></div>' +
+      '<label class="f" style="margin-top:10px">講座<select data-d="courseId">' +
+      (pref.length ? '<optgroup label="' + esc(t.who) + '">' + pref.map(opt).join('') + '</optgroup><optgroup label="その他">' + rest.map(opt).join('') + '</optgroup>' : cs.map(opt).join('')) + '</select></label>' +
+      '<label class="f" style="margin-top:10px">担当（講座の担当と違う場合）<select data-d="teacher">' + teacherOptions(D.teacher, '講座の担当どおり') + '</select></label>' +
+      '<label class="f" style="margin-top:10px">備考（任意）<input type="text" data-d="note" value="' + esc(D.note) + '" placeholder="例: 補講"></label>';
+  } else {
+    const a = D.a;
+    const lessons = isIso(D.date) ? expand_(S.ctx, D.date, D.date).lessons.filter(l => l.id !== a.id) : [];
+    h += '<h3>他のコマと交換</h3><div class="note info" style="margin-top:0">交換元：<b>' + mdw(a.date) + ' ' + a.period + '限　' + esc(a.label) + '</b>（' + esc(a.teacher) + '）</div>' +
+      '<div class="seg" style="margin:12px 0"><button type="button" data-act="dlg-mode" data-v="own" aria-pressed="' + (D.mode === 'own') + '">自分たちの授業</button><button type="button" data-act="dlg-mode" data-v="other" aria-pressed="' + (D.mode === 'other') + '">他教科</button></div>';
+    if (D.mode === 'own') {
+      h += '<div class="row"><label class="f">日付<input type="date" data-d="date" value="' + esc(D.date) + '"></label></div>' +
+        '<label class="f" style="margin-top:10px">交換する授業<select data-d="bId"><option value="">' + (lessons.length ? '選択してください' : 'この日の授業はありません') + '</option>' +
+        lessons.map(l => '<option value="' + esc(l.id) + '"' + (D.bId === l.id ? ' selected' : '') + '>' + l.period + '限　' + esc(l.label) + '（' + esc(l.teacher) + '）' + (l.source === 'add' ? '・変更' : '') + '</option>').join('') + '</select></label>' +
+        '<label class="f" style="margin-top:10px">備考（任意）<input type="text" data-d="note" value="' + esc(D.note) + '"></label>';
+    } else {
+      h += '<label class="f">相手先（他教科の先生・科目など）<input type="text" data-d="note" value="' + esc(D.note) + '" placeholder="例: 田部先生 政経" autofocus></label>' +
+        '<p class="hint" style="margin:10px 0 4px">こちらの授業を移す先（相手の授業があるコマ）を選びます。相手の授業は管理対象外なので記録しません。</p>' +
+        '<div class="row"><label class="f">日付<input type="date" data-d="toDate" value="' + esc(D.toDate) + '"></label><label class="f">時限<select data-d="toPeriod">' + periodOptions(D.toPeriod) + '</select></label></div>';
     }
   }
-  box.innerHTML = h;
-  if (btn) btn.disabled = !ok;
+  const pv = dlgPreview();
+  h += '<div id="dlg-pv">' + pv.html + '</div><div class="actions"><button type="button" class="btn" data-act="dlg-cancel">キャンセル</button><button type="submit" class="btn primary" id="dlg-ok"' + (pv.ok ? '' : ' disabled') + '>' + (D.type === 'add' ? '追加' : '交換') + '</button></div></form>';
+  openModal(h);
 }
 
-let pvTimer = null;
-function schedulePreview() {
-  clearTimeout(pvTimer);
-  pvTimer = setTimeout(runPreview, 150);
-}
-async function runPreview() {
-  if (S.tab !== 'changes' || !S.chg.form) return;
-  const token = ++S.chg.pvToken;
-  const { ops, error } = buildOps(S.chg.form);
-  if (error) { S.chg.pv = { error }; return renderPreview(); }
-  try {
-    const r = await api('api_previewChange', ops);
-    if (token !== S.chg.pvToken) return;
-    S.chg.pv = { ops, r };
-  } catch (e) { if (token !== S.chg.pvToken) return; S.chg.pv = { error: e.message }; }
-  renderPreview();
+function dlgRefreshPreview() {
+  const pv = dlgPreview();
+  $('#dlg-pv').innerHTML = pv.html;
+  $('#dlg-ok').disabled = !pv.ok;
 }
 
-async function saveChange() {
-  const { ops, error } = buildOps(S.chg.form);
-  if (error) return toast(error, 'bad');
-  const pv = S.chg.pv && S.chg.pv.r;
-  if (pv && pv.conflicts.length) {
-    const yes = await ask('重複があります', '<ul>' + pv.conflicts.map(c => '<li>' + esc(c.message) + '</li>').join('') + '</ul><p>このまま登録しますか？</p>', '登録する');
-    if (!yes) return;
-  }
-  try {
-    const r = await api('api_addChange', ops, S.chg.form.note);
-    toast('変更 ' + r.id + ' を登録しました', 'ok');
-    const kind = S.chg.form.kind;
-    invalidate(); S.chg.form = newForm(kind); S.chg.pv = null;
-    await loadChanges();
-  } catch (e) { fail(e); }
-}
-
-async function startChange(kind, id) {
-  const l = lessonById(id);
-  if (!l) return;
+function dlgSubmit() {
+  const r = dlgOps();
+  if (!r.ops) return;
+  const pv = previewOps_(S.ctx, r.ops);
+  if (pv.unapplied.length) return;
   closeModal();
-  S.chg.form = newForm(kind);
-  const f = S.chg.form;
-  S.cache.day[l.date] = S.tt.data.lessons.filter(x => x.date === l.date);
-  f.a = { date: l.date, who: l.teacher, key: keyOf(l) };
-  f.b = { date: l.date, who: '', key: '' };
-  f.to = { date: l.date, period: '' };
-  S.tab = 'changes'; S.chg.pv = null;
-  renderMain();
-  await loadChanges();
+  applyOps(r.ops, r.note, r.msg);
+}
+
+/* =========================================================== 授業時数（回数表） */
+function defaultTermNo(terms) {
+  const today = S.boot.today;
+  const t = terms.find(x => x.from <= today && today <= x.to) || terms.find(x => x.from > today) || terms[terms.length - 1];
+  return t ? t.no : 0;
+}
+
+function viewCnt() {
+  const terms = S.ctx.terms, today = S.boot.today;
+  if (!terms.length) return '<div class="panel empty">期間が設定されていません。<br>マスタ →「期間・日程」のカレンダーで、期間の初日と最終日を設定してください。<br><br><button class="btn primary" data-act="goto-cld">期間・日程を設定する</button></div>';
+  let term = terms.find(t => t.no === S.cnt.termNo);
+  if (!term) { term = terms.find(t => t.no === defaultTermNo(terms)); S.cnt.termNo = term.no; }
+  const who = S.cnt.teacher;
+  const data = courseEntries_(S.ctx, term.from, term.to);
+  const cols = data.courses.filter(c => c.count > 0 && (!who || c.teacher === who || c.teachers[who]));
+
+  let h = '<div class="panel no-print"><div class="row center">' +
+    '<label class="f">期間<select data-ctl="n-term">' + terms.map(t => '<option value="' + t.no + '"' + (t.no === term.no ? ' selected' : '') + '>' + t.name + '（' + mdw(t.from) + '〜' + mdw(t.to) + '）</option>').join('') + '</select></label>' +
+    '<label class="f">担当者<select data-ctl="n-who"><option value="">すべて</option>' + S.m.teachers.map(t => '<option' + (t.name === who ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select></label>' +
+    '<span class="spacer"></span><span class="legend"><i class="lg past"></i>経過した日 <i class="lg today"></i>今日 <i class="lg chg"></i>変更で追加された授業</span></div></div>';
+  if (!cols.length) return h + '<div class="panel empty">この期間・担当者の授業はありません</div>';
+
+  const n = Math.max(...cols.map(c => c.entries.length));
+  const done = c => c.entries.filter(e => e.date < today).reduce((a, e) => a + e.periods.length, 0);
+  h += '<div class="panel" style="padding:0"><div class="tablewrap" style="border:0"><table class="t grid cnt"><thead>' +
+    '<tr><th class="rowh"></th>' + cols.map(c => '<th>' + esc(c.abbr) + '</th>').join('') + '</tr>' +
+    '<tr><th class="rowh">科目</th>' + cols.map(c => '<th class="sm">' + esc(c.subject) + (c.part ? '<br>' + esc(c.part) : '') + '</th>').join('') + '</tr>' +
+    '<tr><th class="rowh">クラス</th>' + cols.map(c => '<th>' + esc(c.class || '—') + '</th>').join('') + '</tr>' +
+    '<tr><th class="rowh">担当</th>' + cols.map(c => '<th class="sm">' + esc(c.teacher) + '</th>').join('') + '</tr>' +
+    '<tr><th class="rowh">授業時数</th>' + cols.map(c => '<th>' + c.count + '</th>').join('') + '</tr>' +
+    '<tr><th class="rowh">経過</th>' + cols.map(c => '<th class="sm">' + done(c) + ' / ' + c.count + '</th>').join('') + '</tr></thead><tbody>';
+  for (let i = 0; i < n; i++) {
+    h += '<tr><th class="rowh">第' + (i + 1) + '回</th>' + cols.map(c => {
+      const e = c.entries[i];
+      if (!e) return '<td></td>';
+      const cls = (e.date < today ? 'past' : e.date === today ? 'today' : '') + (e.changed ? ' chg' : '');
+      return '<td class="' + cls + '" title="' + esc(e.note || '') + '">' + esc(e.text) + (e.periods.length > 1 ? ' ×' + e.periods.length : '') + '</td>';
+    }).join('') + '</tr>';
+  }
+  return h + '</tbody></table></div></div>';
 }
 
 /* =========================================================== カレンダー連携 */
 function viewCal() {
-  const c = S.cal, b = S.boot, r = rangeOf(c);
-  let h = '<div class="panel"><h2>Googleカレンダーに授業を登録する</h2>' +
-    '<div class="row">' + termSelect(c, 'k') +
-    '<label class="f" style="flex-direction:row;align-items:center;gap:6px;padding-bottom:6px"><input type="checkbox" data-ctl="k-merge"' + (c.merge ? ' checked' : '') + '> 連続する授業を1つの予定にまとめる</label></div>' +
+  const c = S.cal, terms = S.ctx.terms;
+  if (!terms.length) return '<div class="panel empty">期間が設定されていません。<br>マスタ →「期間・日程」で設定してください。<br><br><button class="btn primary" data-act="goto-cld">期間・日程を設定する</button></div>';
+  if (!terms.some(t => t.no === c.termNo)) c.termNo = defaultTermNo(terms);
+  let h = '<div class="panel"><h2>Googleカレンダーに授業を登録する</h2><div class="row">' +
+    '<label class="f">期間<select data-ctl="k-term">' + terms.map(t => '<option value="' + t.no + '"' + (t.no === c.termNo ? ' selected' : '') + '>' + t.name + '（' + mdw(t.from) + '〜' + mdw(t.to) + '）</option>').join('') + '</select></label>' +
+    '<label class="chk"><input type="checkbox" data-ctl="k-merge"' + (c.merge ? ' checked' : '') + '> 連続する授業を1つの予定にまとめる</label></div>' +
     '<p class="hint">このアプリが作った予定（目印つき）だけを作成・更新・削除します。本人が手で入れた予定には触れません。何度実行しても重複せず、交換などの変更は次回の同期で反映されます。</p></div>';
 
   h += '<div class="panel"><div class="row center" style="margin-bottom:10px"><h2 style="margin:0">教員ごとのカレンダー</h2><span class="spacer"></span>' +
     '<button class="btn primary" data-act="sync-all"' + (c.running ? ' disabled' : '') + '>IDのある全員を同期</button></div>';
-  if (!b.teachers.length) h += '<div class="empty">教員が登録されていません（マスタ → 教員）</div>';
+  if (!S.m.teachers.length) h += '<div class="empty">教員が登録されていません（マスタ → 教員）</div>';
   else {
-    h += '<div class="tablewrap"><table class="t"><thead><tr><th>氏名</th><th class="num">週コマ数</th><th>カレンダーID</th><th></th></tr></thead><tbody>' +
-      b.teachers.map(t => '<tr class="cal-row"><td><b>' + esc(t.name) + '</b></td><td class="num">' + t.weekly + '</td>' +
-         '<td><input type="text" data-cal="' + esc(t.name) + '" value="' + esc(c.draft[t.name] !== undefined ? c.draft[t.name] : t.calendarId) + '" placeholder="例: xxxx@group.calendar.google.com　または　メールアドレス" autocomplete="off"></td>' +
-        '<td class="nowrap"><button class="btn sm" data-act="cal-save" data-n="' + esc(t.name) + '">ID保存</button> ' +
-        '<button class="btn sm" data-act="cal-preview" data-n="' + esc(t.name) + '"' + (c.running ? ' disabled' : '') + '>プレビュー</button> ' +
-        '<button class="btn sm primary" data-act="cal-sync" data-n="' + esc(t.name) + '"' + (c.running ? ' disabled' : '') + '>同期</button> ' +
-        '<button class="btn sm danger" data-act="cal-clear" data-n="' + esc(t.name) + '"' + (c.running ? ' disabled' : '') + '>登録した予定を削除</button></td></tr>').join('') +
-      '</tbody></table></div>';
+    h += '<div class="tablewrap"><table class="t"><thead><tr><th>氏名</th><th>カレンダーID</th><th></th></tr></thead><tbody>' +
+      S.m.teachers.map(t => {
+        const dis = c.running ? ' disabled' : '';
+        return '<tr class="cal-row"><td><b>' + esc(t.name) + '</b></td><td><input type="text" data-cal="' + esc(t.name) + '" value="' + esc(t.calendarId) + '" placeholder="例: xxxx@group.calendar.google.com　または　メールアドレス" autocomplete="off"></td>' +
+          '<td class="nowrap"><button class="btn sm" data-act="cal-preview" data-n="' + esc(t.name) + '"' + dis + '>プレビュー</button> <button class="btn sm primary" data-act="cal-sync" data-n="' + esc(t.name) + '"' + dis + '>同期</button> <button class="btn sm danger" data-act="cal-clear" data-n="' + esc(t.name) + '"' + dis + '>登録した予定を削除</button></td></tr>';
+      }).join('') + '</tbody></table></div>';
   }
-  h += '<div class="note info"><b>カレンダーIDの調べ方</b><ol style="margin:4px 0 0;padding-left:18px">' +
-    '<li>Googleカレンダーの「設定」→ 対象のカレンダー →「カレンダーの統合」にある「カレンダーID」をコピー（個人のメインカレンダーはメールアドレスがIDです）。</li>' +
-    '<li>このアプリを使うアカウントに、そのカレンダーの「予定の変更」権限を共有しておきます（自分のカレンダーなら不要）。</li></ol></div></div>';
-
-  h += '<div id="cal-results">' + calResultsHtml() + '</div>';
-  return h;
+  h += '<div class="note info"><b>カレンダーIDの調べ方</b><ol style="margin:4px 0 0;padding-left:18px"><li>Googleカレンダーの「設定」→ 対象のカレンダー →「カレンダーの統合」にある「カレンダーID」をコピー（個人のメインカレンダーはメールアドレスがIDです）。</li><li>このアプリを使うアカウントに、そのカレンダーの「予定の変更」権限を共有しておきます（自分のカレンダーなら不要）。</li></ol></div></div>';
+  return h + calResultsHtml();
 }
 
 function calResultsHtml() {
   if (!S.cal.results.length) return '';
   return '<div class="panel"><h2>実行結果</h2>' + S.cal.results.map(r => {
     if (r.error) return '<div class="result"><h4><b>' + esc(r.teacher) + '</b><span class="badge bad">失敗</span></h4><p class="note bad" style="margin:6px 0 0">' + esc(r.error) + '</p></div>';
-    const label = r.action === 'preview' ? 'プレビュー（まだ変更していません）' : r.action === 'clear-preview' ? '削除のプレビュー' : r.action === 'clear' ? '削除しました' : '同期しました';
+    const label = { preview: 'プレビュー（まだ変更していません）', 'clear-preview': '削除のプレビュー', clear: '削除しました', sync: '同期しました' }[r.action];
     return '<div class="result"><h4><b>' + esc(r.teacher) + '</b><span class="badge ' + (r.dryRun ? 'warn' : 'ok') + '">' + label + '</span>' +
       '<span class="act create">作成 ' + r.created + '</span><span class="act update">更新 ' + r.updated + '</span><span class="act delete">削除 ' + r.deleted + '</span>' +
       (r.dryRun ? '' : '<span class="muted small">変更なし ' + r.unchanged + '</span>') + '</h4>' +
       (r.partial ? '<p class="note warn">時間切れのため途中までです。もう一度実行すると続きから処理します。</p>' : '') +
       (r.skipped && r.skipped.length ? '<p class="note warn">時刻が未設定のため登録できなかった授業: ' + r.skipped.map(s => esc(mdw(s.date) + s.period + '限 ' + s.label)).join('、') + '</p>' : '') +
-      (r.details && r.details.length ? '<ul class="detail-list">' + r.details.slice(0, 120).map(d => '<li><span class="act ' + d.action + '">' + ({ create: '作成', update: '更新', delete: '削除' }[d.action]) + '</span>' + mdw(d.date) + ' ' + esc(d.start) + '–' + esc(d.end) + '　' + esc(d.title) + '</li>').join('') + (r.details.length > 120 ? '<li class="muted">…ほか ' + (r.details.length - 120) + ' 件</li>' : '') + '</ul>' : '') + '</div>';
+      (r.details && r.details.length ? '<ul class="detail-list">' + r.details.slice(0, 120).map(d => '<li><span class="act ' + d.action + '">' + { create: '作成', update: '更新', delete: '削除' }[d.action] + '</span>' + mdw(d.date) + ' ' + esc(d.start) + '–' + esc(d.end) + '　' + esc(d.title) + '</li>').join('') + (r.details.length > 120 ? '<li class="muted">…ほか ' + (r.details.length - 120) + ' 件</li>' : '') + '</ul>' : '') + '</div>';
   }).join('') + '</div>';
 }
 
 async function runCal(action, name) {
-  const r = rangeOf(S.cal);
-  if (!isIso(r.from) || !isIso(r.to)) return toast('期間を選んでください', 'bad');
-  const fn = { preview: 'api_syncPreview', sync: 'api_syncRun', 'clear-preview': 'api_clearPreview', clear: 'api_clearRun' }[action];
-  const opts = { merge: S.cal.merge };
+  const term = S.ctx.terms.find(t => t.no === S.cal.termNo);
+  if (!term) { toast('期間を選んでください', 'bad'); return null; }
   try {
-    const res = action.indexOf('clear') >= 0 ? await api(fn, name, r.from, r.to) : await api(fn, name, r.from, r.to, opts);
+    await flush();   // 入力したカレンダーIDの保存が終わってから実行する
+    let res;
+    if (action === 'clear' || action === 'clear-preview') {
+      res = await api(action === 'clear' ? 'api_clearRun' : 'api_clearPreview', name, term.from, term.to);
+    } else {
+      const built = buildEvents_(S.ctx, name, term.from, term.to, { merge: S.cal.merge });
+      res = await api(action === 'sync' ? 'api_syncRun' : 'api_syncPreview', name, term.from, term.to, built.events);
+      res.skipped = built.skipped;
+    }
     res.action = action; S.cal.results.unshift(res);
     return res;
   } catch (e) {
@@ -806,55 +994,61 @@ async function runCal(action, name) {
 }
 
 async function calAction(action, name) {
-  if (!(await commitDrafts(true))) return;
-  const r = rangeOf(S.cal);
-  if (action === 'cal-clear') {
+  const term = S.ctx.terms.find(t => t.no === S.cal.termNo);
+  if (action === 'clear') {
     const pv = await runCal('clear-preview', name);
+    if (!pv) { render(); return; }
     S.cal.results.shift();
-    if (!pv) { renderMain(); return; }
     if (!pv.deleted) { toast(name + ' 先生のカレンダーに、この期間にこのアプリが作った予定はありません'); return; }
-    const yes = await ask('予定を削除しますか？', '<p><b>' + esc(name) + '</b> 先生のカレンダーから、' + mdw(r.from) + '〜' + mdw(r.to) + ' にこのアプリが作成した予定 <b>' + pv.deleted + ' 件</b> を削除します。本人が入れた予定は削除されません。</p>', '削除する', true);
+    const yes = await ask('予定を削除しますか？', '<p><b>' + esc(name) + '</b> 先生のカレンダーから、' + mdw(term.from) + '〜' + mdw(term.to) + ' にこのアプリが作成した予定 <b>' + pv.deleted + ' 件</b> を削除します。本人が入れた予定は削除されません。</p>', '削除する', true);
     if (!yes) return;
   }
-  S.cal.running = true; renderMain();
-  const res = await runCal({ 'cal-preview': 'preview', 'cal-sync': 'sync', 'cal-clear': 'clear' }[action], name);
-  S.cal.running = false; renderMain();
+  S.cal.running = true; render();
+  const res = await runCal(action, name);
+  S.cal.running = false; render();
   if (res && !res.dryRun) toast(name + ' 先生: 作成 ' + res.created + ' / 更新 ' + res.updated + ' / 削除 ' + res.deleted, 'ok');
 }
 
 async function syncAll() {
-  if (!(await commitDrafts(true))) return;
-  const targets = S.boot.teachers.filter(t => t.calendarId);
+  const targets = S.m.teachers.filter(t => t.calendarId);
+  const term = S.ctx.terms.find(t => t.no === S.cal.termNo);
   if (!targets.length) return toast('カレンダーIDが設定された教員がいません', 'bad');
-  const r = rangeOf(S.cal);
-  const yes = await ask('全員を同期しますか？', '<p>' + mdw(r.from) + ' 〜 ' + mdw(r.to) + ' の授業を、次の教員のカレンダーに同期します。</p><p><b>' + targets.map(t => esc(t.name)).join('、') + '</b></p>', '同期する');
+  const yes = await ask('全員を同期しますか？', '<p>' + mdw(term.from) + ' 〜 ' + mdw(term.to) + ' の授業を、次の教員のカレンダーに同期します。</p><p><b>' + targets.map(t => esc(t.name)).join('、') + '</b></p>', '同期する');
   if (!yes) return;
-  S.cal.running = true; renderMain();
-  for (const t of targets) { await runCal('sync', t.name); renderMain(); }
-  S.cal.running = false; renderMain();
+  S.cal.running = true; render();
+  for (const t of targets) { await runCal('sync', t.name); render(); }
+  S.cal.running = false; render();
   toast('同期が完了しました', 'ok');
 }
 
-/** 入力中のカレンダーIDを保存する（変更があったときだけ）。保存できたら true */
-async function commitDrafts(quietName) {
-  const names = Object.keys(S.cal.draft).filter(n => {
-    const t = S.boot.teachers.find(x => x.name === n);
-    return t && S.cal.draft[n].trim() !== t.calendarId;
+/** 確認ダイアログ（Promise<boolean>） */
+let askResolve = null;
+function ask(title, bodyHtml, okLabel, danger) {
+  return new Promise(res => {
+    openModal('<h3>' + esc(title) + '</h3><div>' + bodyHtml + '</div><div class="actions"><button class="btn" data-act="ask-no">キャンセル</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" data-act="ask-yes" autofocus>' + esc(okLabel || 'OK') + '</button></div>');
+    askResolve = res;
   });
-  if (!names.length) { S.cal.draft = {}; return true; }
-  const rows = S.boot.teachers.map(t => ({ name: t.name, calendarId: names.indexOf(t.name) >= 0 ? S.cal.draft[t.name].trim() : t.calendarId, note: t.note }));
-  try {
-    const res = await api('api_saveTable', 'teachers', rows);
-    S.boot = res.boot; S.mst.rows = null; S.cal.draft = {};
-    if (!quietName || quietName === true) toast('カレンダーIDを保存しました', 'ok');
-    return true;
-  } catch (e) { fail(e); return false; }
 }
+function settleAsk(v) { const r = askResolve; askResolve = null; if (r) r(v); }
 
-/* =========================================================== マスタ（表編集） */
-async function loadMaster() {
-  try { S.mst.rows = await api('api_getTable', S.mst.key); S.mst.dirty = false; } catch (e) { fail(e); S.mst.rows = []; }
-  renderMain();
+/* =========================================================== マスタ */
+const MST_TABS = [['teachers', '教員'], ['courses', '講座'], ['base', '基本時間割'], ['periods', '時限'], ['cld', '期間・日程']];
+
+function viewMst() {
+  const m = S.mst;
+  let h = '<div class="panel"><div class="row center no-print"><div class="seg">' +
+    MST_TABS.map(([k, l]) => '<button data-act="mkey" data-v="' + k + '" aria-pressed="' + (m.key === k) + '">' + l + '</button>').join('') + '</div>' +
+    '<span class="spacer"></span>' + (S.boot.spreadsheetUrl ? '<a class="btn sm" href="' + esc(S.boot.spreadsheetUrl) + '" target="_blank" rel="noopener">スプレッドシートを開く</a>' : '') + '</div>';
+  if (m.key === 'cld') return h + viewCld() + '</div>';
+  const sc = S.boot.schemas[m.key];
+  if (!m.rows) m.rows = JSON.parse(JSON.stringify(S.T[m.key]));
+  h += '<p class="hint">' + esc(sc.desc) + '</p>' +
+    '<div class="tablewrap mst" style="margin-top:12px"><table class="t"><thead><tr><th class="rn">#</th>' + sc.cols.map(c => '<th style="min-width:' + Math.max(60, c.width || 80) + 'px">' + esc(c.label) + (c.required ? ' <span class="muted">*</span>' : '') + '</th>').join('') + '<th></th></tr></thead><tbody>' +
+    (m.rows.length ? m.rows.map((row, r) => '<tr><td class="rn">' + (r + 1) + '</td>' + sc.cols.map(c => '<td>' + cellInput(c, row[c.key], r) + '</td>').join('') + '<td><button class="btn sm ghost" data-act="m-del" data-r="' + r + '" title="この行を削除" aria-label="この行を削除">✕</button></td></tr>').join('')
+      : '<tr><td colspan="' + (sc.cols.length + 2) + '" class="empty">行がありません。「行を追加」から入力してください。</td></tr>') +
+    '</tbody></table></div><div class="row no-print" style="margin-top:12px"><button class="btn" data-act="m-add">＋ 行を追加</button><span class="spacer"></span>' +
+    '<button class="btn" data-act="m-reload">変更を破棄</button><button class="btn primary" data-act="m-save">保存</button></div>';
+  return h + '</div>';
 }
 
 function cellInput(col, v, r) {
@@ -865,176 +1059,209 @@ function cellInput(col, v, r) {
     case 'date': return '<input type="date"' + a + ' value="' + esc(v) + '">';
     case 'time': return '<input type="time"' + a + ' value="' + esc(v) + '">';
     case 'weekday': return '<select' + a + '><option value=""></option>' + ['月', '火', '水', '木', '金', '土', '日'].map(x => '<option' + (v === x ? ' selected' : '') + '>' + x + '</option>').join('') + '</select>';
-    case 'daykind': return '<select' + a + '><option value=""></option>' + S.boot.dayKinds.map(x => '<option' + (v === x ? ' selected' : '') + '>' + x + '</option>').join('') + '</select>';
-    case 'op': return '<select' + a + '><option value=""></option><option' + (v === '削除' ? ' selected' : '') + '>削除</option><option' + (v === '追加' ? ' selected' : '') + '>追加</option></select>';
-    case 'ref:teachers': {
-      const names = S.boot.teachers.map(t => t.name); if (v && names.indexOf(v) < 0) names.push(v);
-      return '<select' + a + '><option value=""></option>' + names.map(x => '<option' + (v === x ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>';
-    }
-    case 'ref:courses': {
-      const ids = S.boot.courses.map(c => c.id); if (v && ids.indexOf(v) < 0) ids.push(v);
-      return '<select' + a + '><option value=""></option>' + ids.map(x => '<option' + (v === x ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>';
-    }
+    case 'ref:teachers': { const names = S.m.teachers.map(t => t.name); if (v && names.indexOf(v) < 0) names.push(v); return '<select' + a + '><option value=""></option>' + names.map(x => '<option' + (v === x ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>'; }
+    case 'ref:courses': { const ids = S.m.courses.map(c => c.id); if (v && ids.indexOf(v) < 0) ids.push(v); return '<select' + a + '><option value=""></option>' + ids.map(x => '<option' + (v === x ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>'; }
     default: return '<input type="text"' + a + ' value="' + esc(v) + '" autocomplete="off">';
   }
 }
 
-function viewMasters() {
-  const b = S.boot, m = S.mst, sc = b.schemas[m.key];
-  let h = '<div class="panel"><div class="row center no-print"><div class="seg">' +
-    b.tableOrder.map(k => '<button data-act="mkey" data-v="' + k + '" aria-pressed="' + (m.key === k) + '">' + esc(b.schemas[k].sheet) + '</button>').join('') + '</div>' +
-    '<span class="spacer"></span>' + (b.spreadsheetUrl ? '<a class="btn sm" href="' + esc(b.spreadsheetUrl) + '" target="_blank" rel="noopener">スプレッドシートを開く</a>' : '') + '</div>' +
-    '<p class="hint">' + esc(sc.desc) + '</p>';
-  const issues = b.issues.filter(i => i.table === m.key);
-  if (issues.length) h += '<div class="note ' + (issues.some(i => i.level === 'error') ? 'bad' : 'warn') + '"><ul>' + issues.map(i => '<li>' + (i.row ? esc(sc.sheet) + 'シート ' + i.row + '行目: ' : '') + esc(i.message) + '</li>').join('') + '</ul></div>';
-  if (!m.rows) return h + '<div class="empty">読み込み中…</div></div>';
-  h += '<div class="tablewrap mst" style="margin-top:12px"><table class="t"><thead><tr><th class="rn">#</th>' + sc.cols.map(c => '<th style="min-width:' + Math.max(60, c.width || 80) + 'px">' + esc(c.label) + (c.required ? ' <span class="muted">*</span>' : '') + '</th>').join('') + '<th></th></tr></thead><tbody>' +
-    (m.rows.length ? m.rows.map((row, r) => '<tr><td class="rn">' + (r + 1) + '</td>' + sc.cols.map(c => '<td>' + cellInput(c, row[c.key], r) + '</td>').join('') + '<td><button class="btn sm ghost" data-act="m-del" data-r="' + r + '" title="この行を削除" aria-label="この行を削除">✕</button></td></tr>').join('')
-      : '<tr><td colspan="' + (sc.cols.length + 2) + '" class="empty">行がありません。「行を追加」から入力してください。</td></tr>') +
-    '</tbody></table></div>' +
-    '<div class="row no-print" style="margin-top:12px"><button class="btn" data-act="m-add">＋ 行を追加</button><span class="spacer"></span>' +
-    '<button class="btn" data-act="m-reload">変更を破棄</button><button class="btn primary" data-act="m-save">保存</button></div>' +
-    (m.key === 'changes' ? '<p class="hint">変更の記録を直接編集することもできますが、通常は「変更・交換」タブから登録・取り消しをしてください。</p>' : '');
+async function saveMaster() {
+  try {
+    await flush();
+    const res = await api('api_saveTable', S.mst.key, S.mst.rows);
+    S.T[S.mst.key] = res.rows; rebuild();
+    S.mst.rows = null; S.mst.dirty = false;
+    toast(S.boot.schemas[S.mst.key].sheet + ' を保存しました（' + res.saved + '行）', 'ok');
+    render();
+  } catch (e) { fail(e); }
+}
+
+/* ---- 期間・日程（カレンダー） */
+const fiscalYear = iso => (+iso.slice(5, 7) >= 4 ? +iso.slice(0, 4) : +iso.slice(0, 4) - 1);
+
+function viewCld() {
+  const c = S.cld, ctx = S.ctx;
+  const termOf = {}, firsts = {}, lasts = {};
+  S.m.terms.slice().sort((a, b) => a.no - b.no).forEach(t => {
+    if (isIso_(t.from)) firsts[t.from] = t.no;
+    if (isIso_(t.to)) lasts[t.to] = t.no;
+  });
+  const valid = ctx.terms;
+  const tn = iso => { let r = 0; valid.forEach(t => { if (iso >= t.from && iso <= t.to) r = t.no; }); return r; };
+  const cur = S.m.terms.find(t => t.no === c.termNo) || {};
+  const tools = [['from', '初日を設定'], ['to', '最終日を設定'], ['off', '授業なしの日を設定']];
+
+  let h = '<div class="cld-bar no-print"><label class="f">期間<select data-ctl="cld-term">' +
+    [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => { const t = S.m.terms.find(x => x.no === n); return '<option value="' + n + '"' + (n === c.termNo ? ' selected' : '') + '>' + n + (t && (t.from || t.to) ? '（' + (t.from ? md(t.from) : '?') + '〜' + (t.to ? md(t.to) : '?') + '）' : '（未設定）') + '</option>'; }).join('') + '</select></label>' +
+    '<div class="tools" role="group" aria-label="日付をクリックしたときの操作">' + tools.map(([k, l]) => '<label class="chk tool' + (c.tool === k ? ' on' : '') + '"><input type="checkbox" data-ctl="cld-tool" data-v="' + k + '"' + (c.tool === k ? ' checked' : '') + '> ' + l + '</label>').join('') + '</div>' +
+    '<button class="btn sm" data-act="cld-clear"' + (cur.from || cur.to ? '' : ' disabled') + '>この期間をクリア</button><span class="spacer"></span>' +
+    '<button class="btn sm" data-act="cld-year" data-v="-1">◀</button><b class="yr">' + c.year + '年度</b><button class="btn sm" data-act="cld-year" data-v="1">▶</button></div>' +
+    '<p class="hint">① 期間（1〜9）を選ぶ　② 操作にチェック（どれか1つ）　③ カレンダーの日付をクリック。' + (c.tool ? '<b> 今の操作：' + tools.find(x => x[0] === c.tool)[1] + '（期間 ' + (c.tool === 'off' ? '—' : c.termNo) + '）</b>' : '<b> 操作が未選択です。</b>') + '</p>' +
+    '<div class="legend lg-terms">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => { const t = valid.find(x => x.no === n); return t ? '<span class="lgt" style="--tc:var(--t' + n + ')"><b>' + n + '</b> ' + md(t.from) + '〜' + md(t.to) + '</span>' : ''; }).join('') +
+    '<span class="lgt off"><i>休</i> 授業なし</span><span class="lgt sp"><i>★</i> 特別日課（午前授業など。シートで編集）</span></div>';
+
+  h += '<div class="months">';
+  for (let k = 0; k < 12; k++) {
+    const mo = ((3 + k) % 12) + 1, y = c.year + (mo < 4 ? 1 : 0);
+    const first = y + '-' + pad2_(mo) + '-01', lead = weekdayOf_(first), dim = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    h += '<div class="month"><h4>' + y + '年' + mo + '月</h4><div class="mgrid">' + WEEKDAY_CHARS.map((w, i) => '<span class="wd' + (i === 0 ? ' sun' : i === 6 ? ' sat' : '') + '">' + w + '</span>').join('') + '<i></i>'.repeat(lead);
+    for (let d = 1; d <= dim; d++) {
+      const iso = y + '-' + pad2_(mo) + '-' + pad2_(d), wd = (lead + d - 1) % 7, n = tn(iso), dd = ctx.dayByDate[iso];
+      const cls = ['cd', n ? 'in' : '', wd === 0 ? 'sun' : wd === 6 ? 'sat' : '', dd && dd.kind === '休業' ? 'off' : '', dd && dd.kind === '授業' ? 'sp' : '', iso === S.boot.today ? 'today' : ''].filter(Boolean).join(' ');
+      h += '<button class="' + cls + '" data-act="cday" data-date="' + iso + '"' + (n ? ' style="--tc:var(--t' + n + ')"' : '') + ' title="' + esc(iso + (dd && dd.note ? ' ' + dd.note : '')) + '"><span class="dn">' + d + '</span>' +
+        (firsts[iso] ? '<i class="mk s">' + firsts[iso] + '初</i>' : '') + (lasts[iso] ? '<i class="mk e">' + lasts[iso] + '終</i>' : '') +
+        (dd && dd.kind === '休業' ? '<i class="mk o">休</i>' : '') + (dd && dd.kind === '授業' ? '<i class="mk p">★</i>' : '') + '</button>';
+    }
+    h += '</div></div>';
+  }
   return h + '</div>';
 }
 
-async function saveMaster() {
-  try {
-    const res = await api('api_saveTable', S.mst.key, S.mst.rows);
-    S.boot = res.boot;
-    invalidate();
-    S.mst.rows = await api('api_getTable', S.mst.key); S.mst.dirty = false;
-    toast(S.boot.schemas[S.mst.key].sheet + ' を保存しました（' + res.saved + '行）', 'ok');
-    const first = S.boot.teachers[0];
-    if (!S.tt.who && first) S.tt.who = first.name;
-    renderMain();
-  } catch (e) { fail(e); }
+const md = iso => { const p = iso.split('-'); return (+p[1]) + '/' + (+p[2]); };
+
+function cldClick(date) {
+  const c = S.cld;
+  if (!c.tool) return toast('先に「初日を設定」「最終日を設定」「授業なしの日を設定」のどれかにチェックしてください');
+  if (c.tool === 'off') {
+    const rows = S.T.days.slice();
+    const i = rows.findIndex(r => r.date === date);
+    if (i >= 0 && rows[i].kind === '休業') rows.splice(i, 1);                                  // もう一度クリックで解除
+    else if (i >= 0) rows[i] = { date, kind: '休業', weekday: '', lastPeriod: '', note: rows[i].note || '' };
+    else rows.push({ date, kind: '休業', weekday: '', lastPeriod: '', note: '' });
+    rows.sort((a, b) => a.date < b.date ? -1 : 1);
+    S.T.days = rows; commit('days');
+    return;
+  }
+  const rows = S.T.terms.map(r => Object.assign({}, r));
+  let r = rows.find(x => Number(x.no) === c.termNo);
+  if (!r) { r = { no: c.termNo, from: '', to: '' }; rows.push(r); rows.sort((a, b) => a.no - b.no); }
+  if (c.tool === 'from') { r.from = date; if (r.to && r.to < date) r.to = ''; }
+  else { r.to = date; if (r.from && r.from > date) r.from = ''; }
+  S.T.terms = rows; commit('terms');
 }
 
 /* =========================================================== 操作の振り分け */
-function go(tab) {
-  S.tab = tab;
-  renderMain();
-  loadTab();
-}
-async function loadTab() {
-  const t = S.tab;
-  if (S.boot.isEmpty && t !== 'masters') return;
-  if (t === 'counts' && !S.counts.data) await loadCounts();
-  else if (t === 'tt' && !S.tt.data) await loadTT();
-  else if (t === 'changes') await loadChanges();
-  else if (t === 'masters' && !S.mst.rows) await loadMaster();
-}
-
-async function exportSheet() {
-  const r = rangeOf(S.counts);
-  const t = S.boot.terms[S.counts.termIdx];
-  try {
-    const res = await api('api_export', r.from, r.to, t ? t.name : r.from + '〜' + r.to);
-    openModal('<h3>シートに出力しました</h3><p>スプレッドシートに「<b>' + esc(res.sheetName) + '</b>」シートを作成しました（同名のシートがあれば置き換えています）。上段が講座ごとの授業日一覧、下段が日付×時限の時間割です。</p><div class="actions"><button class="btn" data-act="modal-no">閉じる</button>' + (res.url ? '<a class="btn primary" href="' + esc(res.url) + '" target="_blank" rel="noopener">シートを開く</a>' : '') + '</div>');
-  } catch (e) { fail(e); }
-}
-
 document.addEventListener('click', async ev => {
-  if (ev.target.id === 'modal') return closeModal();
-  const el = ev.target.closest('[data-act]');
+  const t = ev.target;
+  if (!t.closest('#ctx')) closeCtx();
+  if (t.id === 'modal') { if (askResolve) settleAsk(false); return closeModal(); }
+  const ci = t.closest('[data-ci]');
+  if (ci) { const it = ctxItems[Number(ci.dataset.ci)]; closeCtx(); if (it && !it.disabled) it.fn(); return; }
+  // 時間割のコマ: クリックで選択（もう一度クリックで解除）
+  const chip = t.closest('.lchip');
+  if (chip && S.tab === 'tt') {
+    if (chip.dataset.lid) { S.tt.sel = S.tt.sel === chip.dataset.lid ? '' : chip.dataset.lid; render(); const el = document.querySelector('.lchip.sel'); if (el) el.focus({ preventScroll: true }); }
+    return;
+  }
+  const el = t.closest('[data-act]');
   if (!el) return;
-  const act = el.dataset.act, v = el.dataset.v, id = el.dataset.id;
+  const act = el.dataset.act, v = el.dataset.v;
   switch (act) {
-    case 'modal-no': closeModal(); break;
-    case 'modal-yes': { const r = askResolve; askResolve = null; $('#modal').hidden = true; $('#modal').innerHTML = ''; if (r) r(true); break; }
-    case 'tab': closeModal(); go(v); break;
-    case 'sample': try { S.boot = await api('api_loadSample'); setDefaults(); invalidate(); S.mst.rows = null; toast('サンプルデータを読み込みました', 'ok'); go('counts'); } catch (e) { fail(e); } break;
-    case 'issues': openModal('<h3>データの指摘</h3>' + S.boot.issues.map(i => '<div class="issue"><span class="badge ' + (i.level === 'error' ? 'bad' : 'warn') + '">' + (i.level === 'error' ? 'エラー' : '注意') + '</span> ' + esc(S.boot.schemas[i.table].sheet) + (i.row ? ' ' + i.row + '行目' : '') + '：' + esc(i.message) + '</div>').join('') + '<div class="actions"><button class="btn" data-act="modal-no">閉じる</button><button class="btn primary" data-act="tab" data-v="masters">マスタを開く</button></div>'); break;
-    case 'print': window.print(); break;
-    case 'export': exportSheet(); break;
-    // 授業時数
-    case 'cview': S.counts.view = v; renderMain(); break;
-    case 'toggle': S.counts.open[id] = !S.counts.open[id]; renderMain(); break;
-    // 時間割
-    case 'tmode': S.tt.mode = v; S.tt.who = ''; renderMain(); break;
-    case 'tweek': S.tt.week = v === '0' ? mondayOf(S.boot.today) : addDays(S.tt.week, Number(v)); await loadTT(); break;
-    case 'lesson': openLesson(id); break;
-    case 'cancelled': openCancelled(id); break;
-    case 'start': startChange(el.dataset.k, id); break;
-    // 変更
-    case 'kind': S.chg.form.kind = v; S.chg.pv = null; await loadChanges(); break;
-    case 'reset-form': S.chg.form = newForm(S.chg.form.kind); S.chg.pv = null; await loadChanges(); break;
-    case 'save-change': saveChange(); break;
-    case 'del-change': {
-      const g = (S.chg.list || []).find(x => x.id === id);
-      const yes = await ask('変更を取り消しますか？', '<p><b>' + esc(id) + '</b>' + (g && g.note ? '（' + esc(g.note) + '）' : '') + ' の記録を削除し、時間割を元に戻します。</p>', '取り消す', true);
-      if (!yes) break;
-      try { await api('api_deleteChange', id); toast('変更 ' + id + ' を取り消しました', 'ok'); invalidate(); await loadChanges(); } catch (e) { fail(e); }
+    case 'ask-yes': closeModal(); settleAsk(true); break;
+    case 'ask-no': closeModal(); settleAsk(false); break;
+    case 'dlg-cancel': closeModal(); break;
+    case 'dlg-mode': D.mode = v; renderDlg(); break;
+    case 'tab': S.tab = v; closeModal(); render(); break;
+    case 'goto-cld': S.tab = 'mst'; S.mst.key = 'cld'; render(); break;
+    case 'sample':
+      try { const r = await api('api_loadSample'); S.boot = r; S.T = r.tables; rebuild(); S.mst.rows = null; initDefaults(); toast('サンプルデータを読み込みました', 'ok'); render(); } catch (e) { fail(e); }
       break;
-    }
-    // カレンダー
-    case 'cal-save': if (await commitDrafts()) renderMain(); break;
-    case 'cal-preview': case 'cal-sync': case 'cal-clear': calAction(act, el.dataset.n); break;
+    case 'tmode': S.tt.mode = v; S.tt.who = ''; S.tt.sel = ''; render(); break;
+    case 'tweek': S.tt.week = v === '0' ? mondayOf_(S.boot.today) : addDays_(S.tt.week, Number(v)); S.tt.sel = ''; render(); break;
+    case 'cal-preview': case 'cal-sync': case 'cal-clear': calAction(act.slice(4), el.dataset.n); break;
     case 'sync-all': syncAll(); break;
-    // マスタ
-    case 'mkey': if (S.mst.dirty && !(await ask('未保存の変更があります', '<p>切り替えると入力中の内容は失われます。</p>', '切り替える', true))) break; S.mst.key = v; S.mst.rows = null; renderMain(); await loadMaster(); break;
-    case 'm-add': S.mst.rows.push({}); S.mst.dirty = true; renderMain(); break;
-    case 'm-del': S.mst.rows.splice(Number(el.dataset.r), 1); S.mst.dirty = true; renderMain(); break;
-    case 'm-reload': S.mst.rows = null; renderMain(); await loadMaster(); break;
-    case 'm-save': await saveMaster(); break;
+    case 'mkey': if (S.mst.dirty && !(await ask('未保存の変更があります', '<p>切り替えると入力中の内容は失われます。</p>', '切り替える', true))) break; S.mst.key = v; S.mst.rows = null; S.mst.dirty = false; render(); break;
+    case 'm-add': S.mst.rows.push({}); S.mst.dirty = true; render(); break;
+    case 'm-del': S.mst.rows.splice(Number(el.dataset.r), 1); S.mst.dirty = true; render(); break;
+    case 'm-reload': S.mst.rows = null; S.mst.dirty = false; render(); break;
+    case 'm-save': saveMaster(); break;
+    case 'cday': cldClick(el.dataset.date); break;
+    case 'cld-year': S.cld.year += Number(v); render(); break;
+    case 'cld-clear': S.T.terms = S.T.terms.filter(r => Number(r.no) !== S.cld.termNo); commit('terms'); break;
   }
 });
 
-document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('#modal').hidden) closeModal(); });
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape') {
+    if (!$('#ctx').hidden) return closeCtx();
+    if (!$('#modal').hidden) { if (askResolve) settleAsk(false); return closeModal(); }
+    if (S.tab === 'tt' && S.tt.sel) { S.tt.sel = ''; render(); }
+    return;
+  }
+  // 選択中のコマを Delete（Mac の delete キー = Backspace も可）で削除
+  if ((ev.key === 'Delete' || ev.key === 'Backspace') && S.tab === 'tt' && S.tt.sel && $('#modal').hidden) {
+    const tag = (ev.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || ev.target.isContentEditable) return;
+    ev.preventDefault();
+    const l = ttData().lessons.find(x => x.id === S.tt.sel);
+    if (l) deleteLesson(l); else { S.tt.sel = ''; render(); }
+  }
+});
 
-/** 入力欄の変更（再描画が必要なものは change、文字入力は input で状態だけ更新） */
+window.addEventListener('scroll', closeCtx, true);
+window.addEventListener('resize', closeCtx);
+window.addEventListener('blur', closeCtx);
+
+document.addEventListener('submit', ev => { if (ev.target.id === 'dlg') { ev.preventDefault(); dlgSubmit(); } });
+
 document.addEventListener('input', ev => {
   const el = ev.target;
-  if (el.dataset.cal !== undefined) S.cal.draft[el.dataset.cal] = el.value;
-  else if (el.dataset.note) { S.chg.form.note = el.value; clearTimeout(pvTimer); pvTimer = setTimeout(runPreview, 400); }
+  if (el.dataset.d === 'note') { D.note = el.value; dlgRefreshPreview(); }
   else if (el.dataset.r !== undefined && el.dataset.k) {
     S.mst.rows[Number(el.dataset.r)][el.dataset.k] = el.value; S.mst.dirty = true;
     const tr = el.closest('tr'); if (tr) tr.classList.add('dirty');
   }
 });
 
-document.addEventListener('change', async ev => {
+document.addEventListener('change', ev => {
   const el = ev.target;
-  if (el.dataset.bind) {
-    const f = S.chg.form, path = el.dataset.bind;
-    setPath(f, path, el.value);
-    if (/\.who$/.test(path)) setPath(f, path.replace(/who$/, 'key'), '');
-    if (/^(a|b)\.date$/.test(path)) { setPath(f, path.replace(/date$/, 'key'), ''); await ensureDay(el.value); }
-    $('#chg-form').innerHTML = formHtml();
-    schedulePreview();
+  if (el.dataset.d === 'note') { D.note = el.value; return; }   // 備考は再描画しない（ボタンのクリックが消えるため）
+  if (el.dataset.d) {                              // ダイアログの入力
+    D[el.dataset.d] = el.dataset.d === 'period' || el.dataset.d === 'toPeriod' ? Number(el.value) : el.value;
+    if (el.dataset.d === 'date' && D.type === 'swap') D.bId = '';
+    renderDlg();
     return;
   }
-  const ctl = el.dataset.ctl;
-  if (!ctl) return;
-  switch (ctl) {
-    case 'c-term': S.counts.termIdx = el.value; S.counts.data = null; await loadCounts(); break;
-    case 'c-from': S.counts.from = el.value; S.counts.data = null; await loadCounts(); break;
-    case 'c-to': S.counts.to = el.value; S.counts.data = null; await loadCounts(); break;
-    case 'c-teacher': S.counts.filter.teacher = el.value; renderMain(); break;
-    case 'c-subject': S.counts.filter.subject = el.value; renderMain(); break;
-    case 't-who': S.tt.who = el.value; renderMain(); break;
-    case 't-date': if (isIso(el.value)) { S.tt.week = mondayOf(el.value); await loadTT(); } break;
-    case 'k-term': S.cal.termIdx = el.value; renderMain(); break;
-    case 'k-from': S.cal.from = el.value; break;
-    case 'k-to': S.cal.to = el.value; break;
+  if (el.dataset.cal !== undefined) {              // カレンダーID（入力したら保存）
+    const t = S.T.teachers.find(r => r.name === el.dataset.cal);
+    if (t && t.calendarId !== el.value.trim()) { S.T.teachers = S.T.teachers.map(r => r.name === el.dataset.cal ? Object.assign({}, r, { calendarId: el.value.trim() }) : r); rebuild(); persist('teachers'); }
+    return;
+  }
+  switch (el.dataset.ctl) {
+    case 't-who': S.tt.who = el.value; S.tt.sel = ''; render(); break;
+    case 't-date': if (isIso(el.value)) { S.tt.week = mondayOf_(el.value); S.tt.sel = ''; render(); } break;
+    case 'n-term': S.cnt.termNo = Number(el.value); render(); break;
+    case 'n-who': S.cnt.teacher = el.value; render(); break;
+    case 'k-term': S.cal.termNo = Number(el.value); render(); break;
     case 'k-merge': S.cal.merge = el.checked; break;
+    case 'cld-term': S.cld.termNo = Number(el.value); render(); break;
+    case 'cld-tool': S.cld.tool = el.checked ? el.dataset.v : ''; render(); break;
   }
 });
 
 /* =========================================================== 起動 */
+function initDefaults() {
+  const b = S.boot, terms = S.ctx.terms;
+  const cur = terms.find(t => t.from <= b.today && b.today <= t.to);
+  const near = terms.find(t => t.from > b.today) || terms[terms.length - 1];
+  S.tt.week = mondayOf_(cur ? b.today : near ? (b.today < near.from ? near.from : near.to) : b.today);
+  S.tt.who = S.m.teachers[0] ? S.m.teachers[0].name : '';
+  S.cnt.termNo = S.cal.termNo = defaultTermNo(terms);
+  S.cld.year = fiscalYear(b.today);
+}
+
 async function init() {
   try {
-    S.boot = await api('api_bootstrap');
+    const r = await api('api_load');
+    S.boot = r; S.T = r.tables; rebuild();
   } catch (e) {
     $('#main').innerHTML = '<div class="panel"><h2>起動できませんでした</h2><p class="note bad">' + esc(e.message) + '</p><p class="hint">スプレッドシートの編集権限があるアカウントで開いているか、初回の権限承認が済んでいるかを確認してください。</p></div>';
     return;
   }
-  setDefaults();
+  initDefaults();
   const hash = (location.hash || '').replace('#', '');
   if (TABS.some(t => t[0] === hash)) S.tab = hash;
-  renderMain();
-  loadTab();
+  render();
 }
 init();
 })();

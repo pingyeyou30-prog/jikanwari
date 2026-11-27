@@ -22,7 +22,7 @@ const env = createEnv({ now });
 if (!flag('empty')) env.call('api_loadSample');
 if (!flag('empty') && !flag('nocal')) {
   // デモ用に平野先生のカレンダーIDを入れておく
-  const t = env.call('api_getTable', 'teachers');
+  const t = env.call('api_load').tables.teachers;
   t.find(x => x.name === '平野').calendarId = 'hirano@example.com';
   env.call('api_saveTable', 'teachers', t);
 }

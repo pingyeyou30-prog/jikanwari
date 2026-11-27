@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { isDeepStrictEqual } = require('node:util');
-const { newEnv, loadCsv } = require('./helpers.js');
+const { newEnv, run, tablesOf, loadCsv } = require('./helpers.js');
 
 const YEAR = 2026;
 const iso = (md) => { const [m, d] = md.split('/').map(Number); return `${YEAR}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; };
@@ -22,14 +22,15 @@ TOP_COLUMNS[19] = '2sv古'; TOP_COLUMNS[20] = '2sv漢';
 TOP_COLUMNS[25] = '3sv古全'; TOP_COLUMNS[26] = '3sv古文';
 
 const TERMS = [
-  { csv: 'term1.csv', name: '第1期' },
-  { csv: 'term2.csv', name: '第2期' }
+  { csv: 'term1.csv', name: '第1期', no: 1 },
+  { csv: 'term2.csv', name: '第2期', no: 2 }
 ];
 
 for (const t of TERMS) {
   const rows = loadCsv(t.csv);
-  const env = newEnv();
-  const term = env.call('api_bootstrap').terms.find(x => x.name === t.name);
+  // サーバー（シートの読み書き）を一度通した表データを、画面側のエンジンで計算する
+  const tables = tablesOf(newEnv());
+  const term = tables.terms.find(x => x.no === t.no);
 
   test(`${t.name}: 下段（日付×時限の時間割）がCSVと一致する`, () => {
     const classes = rows[23].slice(3, 18);
@@ -46,7 +47,7 @@ for (const t of TERMS) {
       teachers.forEach((n, i) => { if (r[18 + i]) tch[n] = r[18 + i]; });
       expected[key] = { cls, tch };
     }
-    const tt = env.call('api_timetable', first, last);
+    const tt = run(tables, `expand_(ctx, '${first}', '${last}')`);
     const actual = {};
     for (const l of tt.lessons) {
       const key = `${l.date}|${l.period}`;
@@ -66,7 +67,7 @@ for (const t of TERMS) {
   });
 
   test(`${t.name}: 上段（講座ごとの第N回の日付）がCSVと一致する`, () => {
-    const counts = env.call('api_counts', term.from, term.to);
+    const counts = run(tables, `courseEntries_(ctx, '${term.from}', '${term.to}')`);
     const byId = Object.fromEntries(counts.courses.map(c => [c.courseId, c]));
     // 上段は 4行目以降、空行まで
     const body = [];
@@ -84,16 +85,18 @@ for (const t of TERMS) {
   });
 }
 
-test('第2期: 変更（交換）が授業時数の増減として現れる', () => {
-  const env = newEnv();
-  const c = env.call('api_counts', '2026-05-25', '2026-07-02');
-  const by = Object.fromEntries(c.courses.map(x => [x.courseId, x]));
+test('第2期: 変更（交換）が授業時数に現れる（回数表の件数）', () => {
+  const tables = tablesOf(newEnv());
+  const by = (code, mutate) => Object.fromEntries(run(tables, code, mutate).courses.map(x => [x.courseId, x]));
+  const range = "courseEntries_(ctx, '2026-05-25', '2026-07-02')";
+  const act = by(range), base = by(range, 'T.changes = []');
+  const delta = id => act[id].count - base[id].count;
   // 6/3 の 3-3論 は 3-4 に譲り、6/4 の 3-4論 は他教科へ → 3-3: -1, 3-4: 0, 3-1: 0（6/4→6/2で移動）
-  assert.equal(by['3-3論'].delta, -1);
-  assert.equal(by['3-4論'].delta, 0);
-  assert.equal(by['3-1論'].delta, 0);
-  // 1-3: 古→漢 に1回振り替え
-  assert.equal(by['1-3古'].delta, -1);
-  assert.equal(by['1-3漢'].delta, 1);
-  assert.deepEqual(by['1-3漢'].teachers, { 野元: 5, 守安: 1 });
+  assert.equal(delta('3-3論'), -1);
+  assert.equal(delta('3-4論'), 0);
+  assert.equal(delta('3-1論'), 0);
+  // 1-3: 古→漢 に1回振り替え（担当は守安）
+  assert.equal(delta('1-3古'), -1);
+  assert.equal(delta('1-3漢'), 1);
+  assert.deepEqual(act['1-3漢'].teachers, { 野元: 5, 守安: 1 });
 });
