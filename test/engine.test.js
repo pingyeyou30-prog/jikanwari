@@ -251,3 +251,21 @@ test('色の設定: 学年は濃色パレット・科目は淡色パレットか
   // 色の表（サーバー経由）がマスタに入る
   assert.deepEqual(R('m.colors', `T.colors = [{ kind: '学年', name: '1', color: '#111827' }]`), [{ kind: '学年', name: '1', color: '#111827' }]);
 });
+
+test('回数表のまとまり: 科目・担当者・クラスのうち2つ以上が違えば別、クラスだけが違うのは同じ', () => {
+  const g = cols => evalEngine(`courseGroupIndex_(${JSON.stringify(cols)})`);
+  const c = (subject, teacher, cls) => ({ subject, teacher, class: cls });
+  assert.deepEqual(g([c('現代の国語', '野元', '1-1'), c('現代の国語', '野元', '1-2'), c('現代の国語', '野元', '1-3')]), [0, 0, 0]);   // クラスのみ違う
+  assert.deepEqual(g([c('論', 'A', '1-1'), c('論', 'B', '1-1')]), [0, 0]);                  // 担当者だけ違う → 同じ（違いは1つ）
+  assert.deepEqual(g([c('論', 'A', '1-1'), c('国', 'A', '1-1')]), [0, 0]);                  // 科目だけ違う → 同じ（違いは1つ）
+  assert.deepEqual(g([c('論', 'A', '1-1'), c('論', 'B', '1-2')]), [0, 1]);                  // 担当者とクラス → 別
+  assert.deepEqual(g([c('論', 'A', '1-1'), c('国', 'A', '1-2')]), [0, 1]);                  // 科目とクラス → 別
+  assert.deepEqual(g([c('論', 'A', '1-1'), c('国', 'B', '1-1')]), [0, 1]);                  // 科目と担当者 → 別
+  assert.deepEqual(g([c('論', 'A', '1-1'), c('国', 'B', '2-1'), c('国', 'B', '2-2')]), [0, 1, 1]);
+  assert.deepEqual(g([]), []);
+
+  // サンプル（第2期）の列の並び: 現×4 / 古×4 / 漢×4 / 2年論×4 / 2sv(古・漢) / 3年論×4 / 3選 / 3sv(古全・古文) / 総探 / 総探 / LHR
+  const groups = R(`(function(){ const cols = courseEntries_(ctx, '2026-05-25', '2026-07-02').courses.filter(c => c.count > 0);
+    const gi = courseGroupIndex_(cols); const sizes = []; gi.forEach(x => { sizes[x] = (sizes[x] || 0) + 1; }); return sizes; })()`);
+  assert.deepEqual(groups, [4, 4, 4, 4, 2, 4, 1, 2, 1, 1, 1]);
+});

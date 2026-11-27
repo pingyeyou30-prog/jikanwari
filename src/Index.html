@@ -11,7 +11,7 @@
   --accent: #3b5bdb; --accent-ink: #fff; --accent-weak: #e9eefd;
   --ok: #187a49; --ok-weak: #e2f5eb; --bad: #c62828; --bad-weak: #fdeaea;
   --warn: #a95a08; --warn-weak: #fff2de; --chg: #d9480f; --chg-weak: #fff0e6;
-  --off: #eef0f5; --past-bg: #eceef3; --shadow: 0 1px 2px rgba(20, 30, 60, .06), 0 2px 8px rgba(20, 30, 60, .05);
+  --off: #eef0f5; --past-bg: #e3e7ef; --shadow: 0 1px 2px rgba(20, 30, 60, .06), 0 2px 8px rgba(20, 30, 60, .05);
   --t1: #dbe7ff; --t2: #d9f2e3; --t3: #fff0c9; --t4: #ffdfe0; --t5: #e8dcff; --t6: #d3f1f4; --t7: #ffe4cf; --t8: #e5efc9; --t9: #f1d9ec;
   --radius: 10px;
   --font: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
@@ -97,7 +97,15 @@ table.grid th, table.grid td { padding: 4px 10px; border-right: 1px solid var(--
 table.grid thead th { color: var(--ink); }
 table.grid thead th.sm { font-size: 11px; color: var(--muted); font-weight: 400; line-height: 1.3; }
 table.grid th.rowh { position: sticky; left: 0; background: var(--bg); z-index: 3; color: var(--muted); font-size: 12px; text-align: left; }
-table.cnt tbody td.past { background: var(--past-bg); color: var(--muted); }
+/* まとまりごとの区切り: 太い縦線 + 白／淡色の交互の背景 */
+table.cnt { --gline: color-mix(in srgb, var(--ink) 65%, var(--panel)); }
+table.cnt .g0 { --gbg: var(--panel); --ghd: var(--bg); }
+table.cnt .g1 { --gbg: color-mix(in srgb, var(--accent) 9%, var(--panel)); --ghd: color-mix(in srgb, var(--accent) 17%, var(--bg)); }
+table.cnt tbody td { background: var(--gbg); }
+table.cnt thead th:not(.rowh) { background: var(--ghd); position: static; }
+table.cnt .gs { border-left: 3px solid var(--gline); }
+table.cnt th.gh { font-size: 12px; font-weight: 700; color: var(--ink); border-bottom: 1px solid var(--line-strong); }
+table.cnt tbody td.past { background: color-mix(in srgb, var(--gbg) 30%, var(--past-bg)); color: var(--muted); }
 table.cnt tbody td.today { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
 table.cnt tbody td.chg { color: var(--chg); font-weight: 700; box-shadow: inset 0 -2px 0 var(--chg); }
 table.cnt tbody td.today.chg { color: var(--accent-ink); }
@@ -572,6 +580,16 @@ function courseEntries_(ctx, from, to) {
   });
   courses.forEach(c => { c.days = c.entries.length; });
   return { from: from, to: to, total: act.lessons.length, courses: courses, unapplied: act.unapplied };
+}
+
+/**
+ * 回数表の列（講座）を「まとまり」に分ける。隣り合う講座を比べ、科目・担当者・クラスのうち
+ * 2つ以上が違えば別のまとまり（クラスだけが違うのは同じまとまり）。各列のまとまり番号（0から）を返す。
+ */
+function courseGroupIndex_(courses) {
+  const diff = (a, b) => (a.subject !== b.subject ? 1 : 0) + (a.teacher !== b.teacher ? 1 : 0) + (a.class !== b.class ? 1 : 0);
+  let g = 0;
+  return courses.map((c, i) => { if (i > 0 && diff(courses[i - 1], c) >= 2) g++; return g; });
 }
 
 /* ---------------------------------------------------------------- カレンダー予定 */
@@ -1058,18 +1076,27 @@ function viewCnt() {
 
   const n = Math.max(...cols.map(c => c.entries.length));
   const done = c => c.entries.filter(e => e.date < today).reduce((a, e) => a + e.periods.length, 0);
+  // まとまり（科目・担当者・クラスのうち2つ以上が違えば別）ごとに、太い縦線と交互の背景色で区切る
+  const gi = courseGroupIndex_(cols);
+  const start = i => i === 0 || gi[i] !== gi[i - 1];
+  const cc = (i, extra) => 'g' + (gi[i] % 2) + (start(i) ? ' gs' : '') + (extra ? ' ' + extra : '');
+  const groups = [];
+  cols.forEach((c, i) => { if (start(i)) groups.push({ g: gi[i], cols: [] }); groups[groups.length - 1].cols.push(c); });
+  const label = g => uniq(g.cols.map(c => c.subject)).join('・') + '（' + uniq(g.cols.map(c => c.teacher)).join('・') + '）';
+
   h += '<div class="panel" style="padding:0"><div class="tablewrap" style="border:0"><table class="t grid cnt"><thead>' +
-    '<tr><th class="rowh"></th>' + cols.map(c => '<th>' + esc(c.abbr) + '</th>').join('') + '</tr>' +
-    '<tr><th class="rowh">科目</th>' + cols.map(c => '<th class="sm">' + esc(c.subject) + (c.part ? '<br>' + esc(c.part) : '') + '</th>').join('') + '</tr>' +
-    '<tr><th class="rowh">クラス</th>' + cols.map(c => '<th>' + esc(c.class || '—') + '</th>').join('') + '</tr>' +
-    '<tr><th class="rowh">担当</th>' + cols.map(c => '<th class="sm">' + esc(c.teacher) + '</th>').join('') + '</tr>' +
-    '<tr><th class="rowh">授業時数</th>' + cols.map(c => '<th>' + c.count + '</th>').join('') + '</tr>' +
-    '<tr><th class="rowh">経過</th>' + cols.map(c => '<th class="sm">' + done(c) + ' / ' + c.count + '</th>').join('') + '</tr></thead><tbody>';
+    '<tr class="ghrow"><th class="rowh"></th>' + groups.map((g, k) => '<th colspan="' + g.cols.length + '" class="gh g' + (g.g % 2) + ' gs">' + esc(label(g)) + '</th>').join('') + '</tr>' +
+    '<tr><th class="rowh"></th>' + cols.map((c, i) => '<th class="' + cc(i) + '">' + esc(c.abbr) + '</th>').join('') + '</tr>' +
+    '<tr><th class="rowh">科目</th>' + cols.map((c, i) => '<th class="' + cc(i, 'sm') + '">' + esc(c.subject) + (c.part ? '<br>' + esc(c.part) : '') + '</th>').join('') + '</tr>' +
+    '<tr><th class="rowh">クラス</th>' + cols.map((c, i) => '<th class="' + cc(i) + '">' + esc(c.class || '—') + '</th>').join('') + '</tr>' +
+    '<tr><th class="rowh">担当</th>' + cols.map((c, i) => '<th class="' + cc(i, 'sm') + '">' + esc(c.teacher) + '</th>').join('') + '</tr>' +
+    '<tr><th class="rowh">授業時数</th>' + cols.map((c, i) => '<th class="' + cc(i) + '">' + c.count + '</th>').join('') + '</tr>' +
+    '<tr><th class="rowh">経過</th>' + cols.map((c, i) => '<th class="' + cc(i, 'sm') + '">' + done(c) + ' / ' + c.count + '</th>').join('') + '</tr></thead><tbody>';
   for (let i = 0; i < n; i++) {
-    h += '<tr><th class="rowh">第' + (i + 1) + '回</th>' + cols.map(c => {
+    h += '<tr><th class="rowh">第' + (i + 1) + '回</th>' + cols.map((c, k) => {
       const e = c.entries[i];
-      if (!e) return '<td></td>';
-      const cls = (e.date < today ? 'past' : e.date === today ? 'today' : '') + (e.changed ? ' chg' : '');
+      if (!e) return '<td class="' + cc(k) + '"></td>';
+      const cls = cc(k, (e.date < today ? 'past' : e.date === today ? 'today' : '') + (e.changed ? ' chg' : ''));
       return '<td class="' + cls + '" title="' + esc(e.note || '') + '">' + esc(e.text) + (e.periods.length > 1 ? ' ×' + e.periods.length : '') + '</td>';
     }).join('') + '</tr>';
   }
