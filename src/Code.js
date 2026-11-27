@@ -90,6 +90,15 @@ const SCHEMAS = {
       { key: 'end', label: '終了', type: 'time', required: true, width: 80 }
     ]
   },
+  colors: {
+    sheet: '色',
+    desc: '学年・科目の色の設定（画面の「マスタ → 色」で選びます）。ここに無い学年・科目は自動で色が付きます。',
+    cols: [
+      { key: 'kind', label: '区分', type: 'text', required: true, width: 70 },
+      { key: 'name', label: '名前', type: 'text', required: true, width: 160 },
+      { key: 'color', label: '色', type: 'color', required: true, width: 80 }
+    ]
+  },
   changes: {
     sheet: '変更',
     desc: '時間割の変更記録。1行 = 授業1コマの「削除」または「追加」。交換は削除＋追加の組で記録されます（変更IDが同じ行）。',
@@ -106,7 +115,7 @@ const SCHEMAS = {
   }
 };
 
-const TABLE_ORDER = ['teachers', 'courses', 'base', 'terms', 'days', 'periods', 'changes'];
+const TABLE_ORDER = ['teachers', 'courses', 'base', 'terms', 'days', 'periods', 'colors', 'changes'];
 
 /* ================================================================== 小さな共通関数 */
 
@@ -381,6 +390,17 @@ function sanitizeRows_(key, rows) {
     });
     out.push(o); rowNos.push(i + 1);
   });
+  if (key === 'colors') {
+    const seen = {};
+    out.forEach((o, i) => {
+      if (o.kind !== '学年' && o.kind !== '科目') throw new Error(rowNos[i] + '行目: 「区分」は 学年 / 科目 のどちらかです（' + o.kind + '）');
+      if (o.kind === '学年' && !/^[1-3]$/.test(o.name)) throw new Error(rowNos[i] + '行目: 学年の「名前」は 1〜3 です（' + o.name + '）');
+      o.color = o.color.toLowerCase();
+      const k = o.kind + '／' + o.name;
+      if (seen[k]) throw new Error(rowNos[i] + '行目: ' + k + ' の色が重複しています');
+      seen[k] = true;
+    });
+  }
   if (key === 'courses') {
     const seen = {};
     out.forEach((o, i) => {
@@ -657,7 +677,7 @@ function sampleTables_() {
   op('C-0004', '2026-06-04', 3, '削除', '3-4論', '', '福田先生 実用数学と交換（3-3売）');
   op('C-0004', '2026-06-03', 5, '追加', '3-4論', '', '福田先生 実用数学と交換（3-3売）');
 
-  return { teachers: teachers, courses: courses, base: base, terms: terms, days: days, periods: periods, changes: changes };
+  return { teachers: teachers, courses: courses, base: base, terms: terms, days: days, periods: periods, colors: [], changes: changes };
 }
 
 /** サンプルデータをシートに書き込む（既存の内容は置き換わる） */

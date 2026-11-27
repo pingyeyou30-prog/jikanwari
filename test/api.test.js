@@ -6,8 +6,8 @@ const { newEnv, run, tablesOf } = require('./helpers.js');
 test('空のスプレッドシートで起動すると必要なシートが作られる', () => {
   const env = newEnv({ sample: false });
   const r = env.call('api_load');
-  assert.deepEqual(Object.values(r.tables).map(t => t.length), [0, 0, 0, 0, 0, 0, 0]);
-  assert.deepEqual(env.ss.getSheets().map(s => s.getName()), ['教員', '講座', '基本時間割', '期間', '日程', '時限', '変更']);
+  assert.deepEqual(Object.values(r.tables).map(t => t.length), [0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(env.ss.getSheets().map(s => s.getName()), ['教員', '講座', '基本時間割', '期間', '日程', '時限', '色', '変更']);
   assert.deepEqual(env.ss.getSheetByName('期間').getRange(1, 1, 1, 3).getValues()[0], ['期間', '初日', '最終日']);
   assert.equal(r.today.length, 10);
 });
@@ -76,6 +76,21 @@ test('サンプルの基本時間割・変更は「講座ID／クラス／担当
   assert.equal(keys.size, t.courses.length);
   assert.ok(t.base.every(b => keys.has(b.courseId)) && t.changes.every(x => keys.has(x.courseId)));
   assert.ok(t.base.some(b => b.courseId === '総探／3年／平野'));
+});
+
+test('色の表（学年・科目の色）: 保存・再読込でき、不正な値は拒否', () => {
+  const env = newEnv();
+  assert.deepEqual(env.call('api_load').tables.colors, []);   // 未設定なら標準色
+  const rows = [{ kind: '学年', name: '1', color: '#0F766E' }, { kind: '科目', name: '論理国語', color: '#fce7f3' }];
+  const r = env.call('api_saveTable', 'colors', rows);
+  assert.deepEqual(r.rows, [{ kind: '学年', name: '1', color: '#0f766e' }, rows[1]]);      // 色は小文字に揃える
+  assert.deepEqual(env.call('api_load').tables.colors, r.rows);
+  const bad = (row, re) => assert.throws(() => env.call('api_saveTable', 'colors', [row]), re);
+  bad({ kind: '学年', name: '4', color: '#000000' }, /学年の「名前」は 1〜3/);
+  bad({ kind: '教員', name: '平野', color: '#000000' }, /学年 \/ 科目/);
+  bad({ kind: '科目', name: '国語', color: 'pink' }, /#rrggbb/);
+  assert.throws(() => env.call('api_saveTable', 'colors', [{ kind: '科目', name: 'a', color: '#000000' }, { kind: '科目', name: 'a', color: '#ffffff' }]), /重複/);
+  assert.equal(env.call('api_load').tables.colors.length, 2);
 });
 
 test('教員の色: 保存・再読込できる（空欄は自動）', () => {

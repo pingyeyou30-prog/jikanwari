@@ -165,11 +165,12 @@ test('色: 学年はクラス欄の先頭の半角 1〜3、科目は同名なら
   const lesson = R(`expand_(ctx, '2026-06-02', '2026-06-02')`).lessons.find(l => l.courseId === K('1-1現'));
   assert.equal(lesson.grade, 1);
 
-  const hues = R('subjectHues_(m.courses)');
+  const sc = R('subjectColors_(m.courses, m.colors)');
   const subjects = [...new Set(m.courses.map(c => c.subject))];
-  assert.deepEqual(Object.keys(hues), subjects);                          // 科目名ごとに1つ（言語文化は 1-1古/1-1漢… すべて同じ色）
-  assert.equal(new Set(Object.values(hues)).size, subjects.length);       // 科目どうしは別の色相
-  assert.deepEqual(R('subjectHues_(m.courses)'), hues);                   // 何度求めても同じ
+  assert.deepEqual(Object.keys(sc), subjects);                            // 科目名ごとに1つ（言語文化は 1-1古/1-1漢… すべて同じ色）
+  assert.equal(new Set(Object.values(sc)).size, subjects.length);         // 科目どうしは別の色
+  assert.ok(Object.values(sc).every(c => evalEngine('SUBJECT_PALETTE').includes(c)));   // 自動色は淡色パレットから
+  assert.deepEqual(R('subjectColors_(m.courses, m.colors)'), sc);         // 何度求めても同じ
 
   const tc = R('teacherColors_(m.teachers)');
   assert.ok(Object.values(tc).every(c => /^#[0-9a-f]{6}$/.test(c)));
@@ -227,4 +228,26 @@ test('講座の表の検査と、キー変更時の参照の付け替え', () =>
   const map = { '総探／2-3／守安': '総探／2-3／北川' };
   const out = evalEngine(`remapCourseRefs_([{ courseId: '総探／2-3／守安', x: 1 }, { courseId: 'LHR／2-3／守安' }], ${JSON.stringify(map)})`);
   assert.deepEqual(out.map(r => r.courseId), ['総探／2-3／北川', 'LHR／2-3／守安']);
+});
+
+test('色の設定: 学年は濃色パレット・科目は淡色パレットから選べ、設定がなければ標準色', () => {
+  // 標準の学年色は系統がはっきり違う（青・黄・赤紫）。色相の差が大きいこと
+  const g = evalEngine('gradeColors_([])');
+  const hue = hex => { const [r, gg, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255); const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), d = mx - mn;
+    let h = d === 0 ? 0 : mx === r ? ((gg - b) / d) % 6 : mx === gg ? (b - r) / d + 2 : (r - gg) / d + 4; h = Math.round(h * 60); return (h + 360) % 360; };
+  const hs = [g[1], g[2], g[3]].map(hue);
+  const diff = (a, b) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+  assert.ok(diff(hs[0], hs[1]) >= 50 && diff(hs[1], hs[2]) >= 50 && diff(hs[0], hs[2]) >= 50, '学年の標準色の色相: ' + hs);
+  assert.ok(evalEngine('GRADE_PALETTE').includes(g[1]) && evalEngine('GRADE_PALETTE').includes(g[2]) && evalEngine('GRADE_PALETTE').includes(g[3]));
+
+  const rows = [{ kind: '学年', name: '2', color: '#0f766e' }, { kind: '科目', name: '論理国語', color: '#fce7f3' }, { kind: '学年', name: '9', color: '#000000' }, { kind: '科目', name: '現代の国語', color: 'red' }];
+  const g2 = evalEngine(`gradeColors_(${JSON.stringify(rows)})`);
+  assert.equal(g2[2], '#0f766e'); assert.equal(g2[1], g[1]); assert.equal(g2[9], undefined);     // 不正な行は無視
+  const auto = R('subjectColors_(m.courses, [])');
+  const set = R(`subjectColors_(m.courses, ${JSON.stringify(rows)})`);
+  assert.equal(set['論理国語'], '#fce7f3');
+  assert.equal(set['現代の国語'], auto['現代の国語']);                    // 不正な色は無視して自動色
+  assert.equal(set['言語文化'], auto['言語文化']);                         // 他の科目の自動色は動かない
+  // 色の表（サーバー経由）がマスタに入る
+  assert.deepEqual(R('m.colors', `T.colors = [{ kind: '学年', name: '1', color: '#111827' }]`), [{ kind: '学年', name: '1', color: '#111827' }]);
 });

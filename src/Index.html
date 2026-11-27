@@ -12,7 +12,6 @@
   --ok: #187a49; --ok-weak: #e2f5eb; --bad: #c62828; --bad-weak: #fdeaea;
   --warn: #a95a08; --warn-weak: #fff2de; --chg: #d9480f; --chg-weak: #fff0e6;
   --off: #eef0f5; --past-bg: #eceef3; --shadow: 0 1px 2px rgba(20, 30, 60, .06), 0 2px 8px rgba(20, 30, 60, .05);
-  --g0: #94a3b8; --g1: #2563eb; --g2: #16a34a; --g3: #9333ea; --sb-s: 80%; --sb-l: 91%;
   --t1: #dbe7ff; --t2: #d9f2e3; --t3: #fff0c9; --t4: #ffdfe0; --t5: #e8dcff; --t6: #d3f1f4; --t7: #ffe4cf; --t8: #e5efc9; --t9: #f1d9ec;
   --radius: 10px;
   --font: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
@@ -24,7 +23,6 @@
     --ok: #5fd39a; --ok-weak: #153325; --bad: #ff8a8a; --bad-weak: #3a1b1d;
     --warn: #ffb766; --warn-weak: #3a2a12; --chg: #ff9a63; --chg-weak: #3b2315;
     --off: #20263a; --past-bg: #232a3b; --shadow: none;
-    --g0: #64748b; --g1: #6d9bff; --g2: #4ade80; --g3: #c084fc; --sb-s: 32%; --sb-l: 24%;
     --t1: #27355c; --t2: #1f4333; --t3: #4a3d1c; --t4: #4d2a2c; --t5: #3b2f5c; --t6: #1d4147; --t7: #533523; --t8: #3a4520; --t9: #4b2d45;
   }
 }
@@ -117,12 +115,11 @@ table.cnt tbody td.today.chg { color: var(--accent-ink); }
 .tt td { height: 64px; min-width: 120px; }
 .tt td.off { background: repeating-linear-gradient(135deg, var(--off), var(--off) 6px, transparent 6px, transparent 12px); }
 .tt td.today, .tt th.today { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
-.lchip { position: relative; display: block; width: 100%; text-align: left; cursor: pointer; border: 1px solid var(--line-strong); border-left: 6px solid var(--gc, var(--g0)); background: hsl(var(--sh, 0) var(--sb-s) var(--sb-l)); border-radius: 6px; padding: 3px 7px; margin-bottom: 4px; line-height: 1.35; user-select: none; }
-.lchip.nosubj { background: var(--panel); }
+.lchip { position: relative; display: block; width: 100%; text-align: left; cursor: pointer; border: 1px solid var(--line-strong); border-left: 6px solid var(--gc, #94a3b8); background: var(--sbg, var(--panel)); border-radius: 6px; padding: 3px 7px; margin-bottom: 4px; line-height: 1.35; user-select: none; }
 .lchip b { font-size: 13px; }
 .lchip small { display: block; color: var(--muted); font-size: 11px; }
 .tn { color: var(--tc, var(--ink)); font-weight: 700; }
-@media (prefers-color-scheme: dark) { .tn { color: color-mix(in srgb, var(--tc, #fff) 55%, #fff); } }
+@media (prefers-color-scheme: dark) { .lchip:not(.cx), .cx-legend .sk, .subj-chip { background: color-mix(in srgb, var(--sbg, var(--panel)) 26%, var(--panel)); } .lchip { border-left-color: color-mix(in srgb, var(--gc, #94a3b8) 72%, #fff); } .tn { color: color-mix(in srgb, var(--tc, #fff) 55%, #fff); } }
 .lchip:hover { filter: brightness(.96); }
 .lchip.chg { box-shadow: inset 0 0 0 2px var(--chg); padding-right: 38px; }
 .lchip.chg::after { content: '変更'; position: absolute; top: 3px; right: 4px; font-size: 10px; font-weight: 700; line-height: 16px; background: var(--chg); color: #fff; border-radius: 3px; padding: 0 4px; }
@@ -133,7 +130,17 @@ table.cnt tbody td.today.chg { color: var(--accent-ink); }
 .lchip.cx b { text-decoration: line-through; font-weight: 400; }
 .cx-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 12px; color: var(--muted); margin-top: 8px; }
 .cx-legend .gk { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--gc); vertical-align: -1px; margin-right: 3px; }
-.cx-legend .sk { display: inline-block; padding: 0 8px; border-radius: 5px; border: 1px solid var(--line-strong); background: hsl(var(--sh) var(--sb-s) var(--sb-l)); color: var(--ink); }
+.cx-legend .sk, .subj-chip { display: inline-block; padding: 0 8px; border-radius: 5px; border: 1px solid var(--line-strong); background: var(--sbg); color: var(--ink); }
+.pal { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sw { appearance: none; width: 26px; height: 26px; border-radius: 6px; border: 1px solid rgba(0, 0, 0, .25); cursor: pointer; background: var(--c); padding: 0; }
+.sw:hover { transform: scale(1.12); }
+.sw.on { outline: 3px solid var(--accent); outline-offset: 2px; }
+.clrrow { display: grid; grid-template-columns: 170px 1fr; gap: 6px 16px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.clrrow:last-child { border-bottom: 0; }
+.clrrow .nm { font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.clrrow .gband { display: inline-block; width: 8px; height: 22px; border-radius: 3px; background: var(--gc); }
+.pal input[type=color] { width: 36px; min-height: 28px; padding: 1px 3px; cursor: pointer; }
+@media (max-width: 700px) { .clrrow { grid-template-columns: 1fr; } }
 .clr { display: flex; gap: 6px; align-items: center; }
 .clr input[type=color] { width: 44px; min-height: 30px; padding: 1px 3px; cursor: pointer; }
 input.bad { border-color: var(--bad); background: var(--bad-weak); }
@@ -278,10 +285,32 @@ function classError_(cls) {
   if (!c || gradeOf_(c)) return '';
   return 'クラス「' + c + '」の学年が読み取れません。先頭を半角の数字 1〜3 にしてください（例: 1 / 2-3 / 3sv）';
 }
-/** 科目名 → 色相(0〜359)。講座に最初に出てくる順に、色相が離れるよう割り当てる（同じ科目名は同じ色） */
-function subjectHues_(courses) {
+/** 学年の色（濃色パレット）。標準は 1年=青 / 2年=黄 / 3年=赤紫 と、系統がはっきり違う色 */
+const GRADE_PALETTE = ['#2563eb', '#0369a1', '#0f766e', '#15803d', '#65a30d', '#ca8a04', '#d97706', '#c2410c', '#dc2626', '#be123c', '#c026d3', '#7e22ce', '#4338ca', '#475569', '#78350f', '#111827'];
+const GRADE_DEFAULT = { 0: '#94a3b8', 1: '#2563eb', 2: '#ca8a04', 3: '#be123c' };
+/** 科目の色（淡色パレット） */
+const SUBJECT_PALETTE = ['#dbeafe', '#cffafe', '#ccfbf1', '#d1fae5', '#dcfce7', '#ecfccb', '#fef9c3', '#fef3c7', '#ffedd5', '#fee2e2', '#ffe4e6', '#fce7f3', '#fae8ff', '#ede9fe', '#e0e7ff', '#e5e7eb'];
+const isHex_ = c => /^#[0-9a-fA-F]{6}$/.test(String(c || ''));
+
+/** 学年(0〜3) → 色。マスタ「色」の設定を優先し、なければ標準色。rows: 色の表の行 */
+function gradeColors_(rows) {
+  const out = Object.assign({}, GRADE_DEFAULT);
+  (rows || []).forEach(r => { if (r.kind === '学年' && /^[1-3]$/.test(r.name) && isHex_(r.color)) out[r.name] = r.color; });
+  return out;
+}
+/**
+ * 科目名 → 色。同じ科目名は同じ色。設定がなければ、講座に最初に出てくる順に淡色パレットから
+ * 離れた色を自動で割り当てる（途中の科目の色を変えても、ほかの科目の自動色は動かない）。
+ */
+function subjectColors_(courses, rows) {
   const out = {}; let i = 0;
-  courses.forEach(c => { if (c.subject && !(c.subject in out)) { out[c.subject] = Math.round((i * 137.508 + 20) % 360); i++; } });
+  const set = {};
+  (rows || []).forEach(r => { if (r.kind === '科目' && isHex_(r.color)) set[r.name] = r.color; });
+  courses.forEach(c => {
+    if (!c.subject || c.subject in out) return;
+    out[c.subject] = set[c.subject] || SUBJECT_PALETTE[(i * 4) % 15];   // 末尾のグレーは自動では使わない（手動では選べる）
+    i++;
+  });
   return out;
 }
 function hslToHex_(h, s, l) {
@@ -325,6 +354,7 @@ function toMasters_(T) {
     days: (T.days || []).filter(r => r.date).map(r => ({
       date: r.date, kind: r.kind, weekday: wd(r.weekday) < 0 ? null : wd(r.weekday), lastPeriod: num(r.lastPeriod), note: r.note || ''
     })),
+    colors: (T.colors || []).filter(r => r.kind && r.name && r.color).map(r => ({ kind: r.kind, name: String(r.name), color: r.color })),
     periods: (T.periods || []).filter(r => num(r.period) != null).map(r => ({ period: num(r.period), start: r.start || '', end: r.end || '' })),
     changes: (T.changes || []).filter(r => r.id || r.date || r.courseId).map(r => ({
       id: String(r.id || ''), date: r.date || '', period: num(r.period),
@@ -742,9 +772,8 @@ function viewTT() {
   [...d.lessons, ...d.cancelled].forEach(l => { if (!periods.some(p => p.no === l.period)) periods.push({ no: l.period, start: '', end: '' }); });
   periods.sort((x, y) => x.no - y.no);
   const maxP = Math.max(6, ...d.lessons.map(l => l.period), ...d.cancelled.map(l => l.period));
-  const hues = subjectHues_(S.m.courses), tcol = teacherColors_(S.m.teachers);
-  const hasHue = l => l.subject && l.subject in hues;
-  const style = l => '--gc:var(--g' + (l.grade || 0) + ');' + (hasHue(l) ? '--sh:' + hues[l.subject] + ';' : '');
+  const gcol = gradeColors_(S.m.colors), scol = subjectColors_(S.m.courses, S.m.colors), tcol = teacherColors_(S.m.teachers);
+  const style = l => '--gc:' + gcol[l.grade || 0] + ';' + (l.subject in scol ? '--sbg:' + scol[l.subject] + ';' : '');
   const tname = l => '<span class="tn"' + (tcol[l.teacher] ? ' style="--tc:' + tcol[l.teacher] + '"' : '') + '>' + esc(l.teacher) + '</span>';
   const sub = l => esc(l.subject + (l.part ? '・' + l.part : '')) + '　' + tname(l) + (l.note ? '　' + esc(l.note) : '');
   h += '<div class="panel" style="padding:0"><div class="tablewrap" style="border:0"><table class="tt"><thead><tr><th class="ph"></th>' +
@@ -756,7 +785,7 @@ function viewTT() {
       show.map(dt => {
         const s = d.days[dt], c = cell[dt + '|' + p.no] || { l: [], c: [] };
         return '<td data-date="' + dt + '" data-p="' + p.no + '" class="' + (!s.isClassDay && !c.l.length ? 'off' : '') + (dt === b.today ? ' today' : '') + '">' +
-          c.l.map(l => '<button class="lchip' + (hasHue(l) ? '' : ' nosubj') + (l.source === 'add' ? ' chg' : '') + (conf.has(l.id) ? ' conf' : '') + (t.sel === l.id ? ' sel' : '') + '" style="' + style(l) + '" data-lid="' + esc(l.id) + '" title="' + esc(l.note || '') + '"><b>' + esc(t.mode === 'class' ? l.abbr : l.label) + '</b><small>' + sub(l) + '</small></button>').join('') +
+          c.l.map(l => '<button class="lchip' + (l.source === 'add' ? ' chg' : '') + (conf.has(l.id) ? ' conf' : '') + (t.sel === l.id ? ' sel' : '') + '" style="' + style(l) + '" data-lid="' + esc(l.id) + '" title="' + esc(l.note || '') + '"><b>' + esc(t.mode === 'class' ? l.abbr : l.label) + '</b><small>' + sub(l) + '</small></button>').join('') +
           c.c.map(l => '<button class="lchip cx" data-gid="' + esc(l.id) + '" title="' + esc(l.note || '') + '"><b>' + esc(t.mode === 'class' ? l.abbr : l.label) + '</b><small>' + esc(l.note || '削除') + '</small></button>').join('') + '</td>';
       }).join('') + '</tr>').join('') + '</tbody></table></div></div>';
 
@@ -768,12 +797,12 @@ function viewTT() {
 
 /** 色の凡例（学年の帯・科目の背景・教員の文字色） */
 function ttLegend() {
-  const hues = subjectHues_(S.m.courses), tcol = teacherColors_(S.m.teachers);
+  const gcol = gradeColors_(S.m.colors), scol = subjectColors_(S.m.courses, S.m.colors), tcol = teacherColors_(S.m.teachers);
   const grades = uniq(S.m.courses.map(c => String(c.grade || ''))).sort();
-  const subjects = Object.keys(hues);
-  return '<div class="cx-legend"><span>左の帯＝学年：' + grades.map(g => '<span style="--gc:var(--g' + (g || 0) + ')"><i class="gk"></i>' + (g ? g + '年' : 'なし') + '</span>').join(' ') + '</span>' +
-    '<span>背景＝科目：' + subjects.map(n => '<span class="sk" style="--sh:' + hues[n] + '">' + esc(n) + '</span>').join(' ') + '</span>' +
-    '<span>文字＝教員：' + S.m.teachers.map(t => '<span class="tn" style="--tc:' + tcol[t.name] + '">' + esc(t.name) + '</span>').join(' ') + '</span></div>';
+  return '<div class="cx-legend"><span>左の帯＝学年：' + grades.map(g => '<span style="--gc:' + gcol[g || 0] + '"><i class="gk"></i>' + (g ? g + '年' : 'なし') + '</span>').join(' ') + '</span>' +
+    '<span>背景＝科目：' + Object.keys(scol).map(n => '<span class="sk" style="--sbg:' + scol[n] + '">' + esc(n) + '</span>').join(' ') + '</span>' +
+    '<span>文字＝教員：' + S.m.teachers.map(t => '<span class="tn" style="--tc:' + tcol[t.name] + '">' + esc(t.name) + '</span>').join(' ') + '</span>' +
+    '<button class="btn sm ghost" data-act="goto-colors">色を変更</button></div>';
 }
 
 /* ---- 変更の記録（追加・削除・取り消し。いずれも画面を先に更新し、保存はあとから） */
@@ -1110,7 +1139,7 @@ function ask(title, bodyHtml, okLabel, danger) {
 function settleAsk(v) { const r = askResolve; askResolve = null; if (r) r(v); }
 
 /* =========================================================== マスタ */
-const MST_TABS = [['teachers', '教員'], ['courses', '講座'], ['base', '基本時間割'], ['periods', '時限'], ['cld', '期間・日程']];
+const MST_TABS = [['teachers', '教員'], ['courses', '講座'], ['base', '基本時間割'], ['periods', '時限'], ['colors', '色'], ['cld', '期間・日程']];
 
 function viewMst() {
   const m = S.mst;
@@ -1118,6 +1147,7 @@ function viewMst() {
     MST_TABS.map(([k, l]) => '<button data-act="mkey" data-v="' + k + '" aria-pressed="' + (m.key === k) + '">' + l + '</button>').join('') + '</div>' +
     '<span class="spacer"></span>' + (S.boot.spreadsheetUrl ? '<a class="btn sm" href="' + esc(S.boot.spreadsheetUrl) + '" target="_blank" rel="noopener">スプレッドシートを開く</a>' : '') + '</div>';
   if (m.key === 'cld') return h + viewCld() + '</div>';
+  if (m.key === 'colors') return h + viewColors() + '</div>';
   const sc = S.boot.schemas[m.key];
   if (!m.rows) {
     m.rows = JSON.parse(JSON.stringify(S.T[m.key]));
@@ -1182,6 +1212,34 @@ async function saveMaster() {
     toast(S.boot.schemas[S.mst.key].sheet + ' を保存しました（' + res.saved + '行）' + (relinked ? '\n基本時間割・変更の参照 ' + relinked + ' 件も新しい講座に付け替えました' : ''), 'ok');
     render();
   } catch (e) { fail(e); }
+}
+
+/* ---- 色（学年＝濃色パレット／科目＝淡色パレット） */
+function setColor(kind, name, color) {
+  const rows = S.T.colors.filter(r => !(r.kind === kind && r.name === name));
+  if (color) rows.push({ kind: kind, name: name, color: color });
+  S.T.colors = rows; commit('colors');
+}
+
+function paletteRow(kind, name, label, cur, isSet, pal, head) {
+  const k = kind === '学年' ? 'g' : 's';
+  return '<div class="clrrow"><div class="nm">' + head + esc(label) + (isSet ? '' : ' <span class="badge">標準</span>') + '</div><div class="pal">' +
+    pal.map(c => '<button class="sw' + (c.toLowerCase() === String(cur).toLowerCase() ? ' on' : '') + '" style="--c:' + c + '" data-act="pick" data-k="' + k + '" data-name="' + esc(name) + '" data-color="' + c + '" title="' + c + '" aria-label="' + c + '"></button>').join('') +
+    '<input type="color" value="' + esc(cur) + '" data-ctl="pick-custom" data-k="' + k + '" data-name="' + esc(name) + '" title="パレットにない色を選ぶ" aria-label="好きな色">' +
+    '<button class="btn sm" data-act="pick" data-k="' + k + '" data-name="' + esc(name) + '" data-color=""' + (isSet ? '' : ' disabled') + '>標準に戻す</button></div></div>';
+}
+
+function viewColors() {
+  const gcol = gradeColors_(S.m.colors), scol = subjectColors_(S.m.courses, S.m.colors);
+  const has = (kind, name) => S.m.colors.some(r => r.kind === kind && r.name === name && isHex_(r.color));
+  const subjects = Object.keys(scol);
+  return '<p class="hint">時間割のコマの色を決めます。選ぶとすぐ反映されます。パレットにない色は右端の色の箱から選べます。教員の色は「教員」タブで設定します。</p>' +
+    '<h3 style="margin:16px 0 0;font-size:14px">学年（コマの左端の帯・濃い色）</h3>' +
+    [1, 2, 3].map(g => paletteRow('学年', String(g), g + '年', gcol[g], has('学年', String(g)), GRADE_PALETTE, '<span class="gband" style="--gc:' + gcol[g] + '"></span>')).join('') +
+    '<h3 style="margin:20px 0 0;font-size:14px">科目（コマの背景・淡い色）</h3>' +
+    (subjects.length ? subjects.map(n => paletteRow('科目', n, n, scol[n], has('科目', n), SUBJECT_PALETTE, '<span class="subj-chip" style="--sbg:' + scol[n] + '">&nbsp;&nbsp;</span>')).join('')
+      : '<p class="hint">講座が登録されていません（「講座」タブ）。同じ科目名の講座は同じ色になります。</p>') +
+    '<p class="hint">科目名を変更すると、その科目に設定した色は標準に戻ります。</p>';
 }
 
 /* ---- 期間・日程（カレンダー） */
@@ -1270,6 +1328,8 @@ document.addEventListener('click', async ev => {
     case 'dlg-cancel': closeModal(); break;
     case 'dlg-mode': D.mode = v; renderDlg(); break;
     case 'tab': S.tab = v; closeModal(); render(); break;
+    case 'goto-colors': S.tab = 'mst'; S.mst.key = 'colors'; render(); break;
+    case 'pick': setColor(el.dataset.k === 'g' ? '学年' : '科目', el.dataset.name, el.dataset.color); break;
     case 'goto-cld': S.tab = 'mst'; S.mst.key = 'cld'; render(); break;
     case 'sample':
       try { const r = await api('api_loadSample'); S.boot = r; S.T = r.tables; rebuild(); S.mst.rows = null; initDefaults(); toast('サンプルデータを読み込みました', 'ok'); render(); } catch (e) { fail(e); }
@@ -1348,6 +1408,7 @@ document.addEventListener('change', ev => {
     case 'n-who': S.cnt.teacher = el.value; render(); break;
     case 'k-term': S.cal.termNo = Number(el.value); render(); break;
     case 'k-merge': S.cal.merge = el.checked; break;
+    case 'pick-custom': setColor(el.dataset.k === 'g' ? '学年' : '科目', el.dataset.name, el.value); break;
     case 'cld-term': S.cld.termNo = Number(el.value); render(); break;
     case 'cld-tool': S.cld.tool = el.checked ? el.dataset.v : ''; render(); break;
   }
