@@ -689,6 +689,38 @@ let ctxItems = [];     // 右クリックメニューの項目
 
 function rebuild() { S.m = toMasters_(S.T); S.ctx = buildCtx_(S.m); }
 
+/**
+ * サーバーから届いた全データを取り込む。
+ * 必須の欄が空の行（保存時に弾かれる原因）は、保存対象から外して警告を出す。
+ * ただし表のすべての行が該当するときは、列が読めていない（見出しの不一致など）可能性が高いので、
+ * 消してしまわず、その表は保存しないで警告する。
+ */
+function adoptLoad(r) {
+  S.boot = r; S.T = r.tables; S.problems = [];
+  const by = {};
+  (r.problems || []).forEach(p => { (by[p.table] = by[p.table] || []).push(p); });
+  Object.keys(by).forEach(k => {
+    const fatal = by[k].length >= S.T[k].length;
+    by[k].forEach(p => S.problems.push(Object.assign({ fatal: fatal }, p)));
+    if (fatal) blocked.add(k);
+    else { const drop = new Set(by[k].map(p => p.index)); S.T[k] = S.T[k].filter((_, i) => !drop.has(i)); }
+  });
+  rebuild();
+}
+const blocked = new Set();   // 読み込みに失敗した表（上書きして消さないよう、保存しない）
+
+function problemBanner() {
+  if (!S.problems.length) return '';
+  const by = {};
+  S.problems.forEach(p => { (by[p.table] = by[p.table] || []).push(p); });
+  return Object.keys(by).map(k => {
+    const ps = by[k], p0 = ps[0], miss = esc(uniq([].concat(...ps.map(p => p.missing))).join('」「'));
+    if (p0.fatal) return '<div class="note bad"><b>「' + esc(p0.sheet) + '」シート</b>: 「' + miss + '」の列を読み取れません（' + ps.length + '行すべてで空です）。見出しの名前が違っていないか確認してください。この表は保存しません。</div>';
+    return '<div class="note warn"><b>「' + esc(p0.sheet) + '」シート</b>: 「' + miss + '」が空の行を無視しました。次に保存するとシートからなくなるので、必要なら控えてください。<ul>' +
+      ps.map(p => '<li>' + p.row + '行目（' + esc(p.cells || '内容なし') + '）</li>').join('') + '</ul></div>';
+  }).join('');
+}
+
 /* ---- 保存（画面は即座に更新し、サーバーへの保存はあとから順に行う） */
 const dirtyKeys = new Set();
 let saving = false, idleWaiters = [], saveErr = '';
@@ -699,12 +731,16 @@ function setSaveState() {
   else if (saveErr) { el.textContent = '保存に失敗'; el.className = 'save bad'; }
   else { el.textContent = '保存済み'; el.className = 'save'; }
 }
-function persist(key) { dirtyKeys.add(key); setSaveState(); if (!saving) pump(); }
+function persist(key) {
+  if (blocked.has(key)) { toast('「' + S.boot.schemas[key].sheet + '」シートは読み込めなかったため、保存していません（画面上の警告を確認してください）', 'bad'); return; }
+  dirtyKeys.add(key); setSaveState(); if (!saving) pump();
+}
 async function pump() {
   saving = true; setSaveState();
+  let key = '';
   try {
     while (dirtyKeys.size) {
-      const key = dirtyKeys.values().next().value;
+      key = dirtyKeys.values().next().value;
       dirtyKeys.delete(key);
       await api('api_saveTable', key, S.T[key]);
     }
@@ -726,7 +762,7 @@ function render() {
   $('#tabs').innerHTML = TABS.map(([k, l]) => '<button class="tab" role="tab" data-act="tab" data-v="' + k + '" aria-selected="' + (S.tab === k) + '">' + l + '</button>').join('');
   const empty = !S.m.courses.length && !S.m.teachers.length && !S.m.base.length;
   const v = { tt: viewTT, cnt: viewCnt, cal: viewCal, mst: viewMst }[S.tab];
-  $('#main').innerHTML = empty && S.tab !== 'mst' ? viewWelcome() : v();
+  $('#main').innerHTML = problemBanner() + (empty && S.tab !== 'mst' ? viewWelcome() : v());
 }
 
 function viewWelcome() {
@@ -1332,7 +1368,7 @@ document.addEventListener('click', async ev => {
     case 'pick': setColor(el.dataset.k === 'g' ? '学年' : '科目', el.dataset.name, el.dataset.color); break;
     case 'goto-cld': S.tab = 'mst'; S.mst.key = 'cld'; render(); break;
     case 'sample':
-      try { const r = await api('api_loadSample'); S.boot = r; S.T = r.tables; rebuild(); S.mst.rows = null; initDefaults(); toast('サンプルデータを読み込みました', 'ok'); render(); } catch (e) { fail(e); }
+      try { const r = await api('api_loadSample'); blocked.clear(); adoptLoad(r); S.mst.rows = null; initDefaults(); toast('サンプルデータを読み込みました', 'ok'); render(); } catch (e) { fail(e); }
       break;
     case 'tmode': S.tt.mode = v; S.tt.who = ''; S.tt.sel = ''; render(); break;
     case 'tweek': S.tt.week = v === '0' ? mondayOf_(S.boot.today) : addDays_(S.tt.week, Number(v)); S.tt.sel = ''; render(); break;
@@ -1428,7 +1464,7 @@ function initDefaults() {
 async function init() {
   try {
     const r = await api('api_load');
-    S.boot = r; S.T = r.tables; rebuild();
+    adoptLoad(r);
   } catch (e) {
     $('#main').innerHTML = '<div class="panel"><h2>起動できませんでした</h2><p class="note bad">' + esc(e.message) + '</p><p class="hint">スプレッドシートの編集権限があるアカウントで開いているか、初回の権限承認が済んでいるかを確認してください。</p></div>';
     return;

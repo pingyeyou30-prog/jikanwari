@@ -263,3 +263,21 @@ test('以前のバージョンで作ったシート（旧見出し「講座ID」
   assert.equal(env.ss.getSheetByName('期間').getRange(1, 1, 1, 3).getValues()[0].join(), '期間,初日,最終日');
   assert.equal(env.ss.getSheetByName('期間').getLastColumn(), 3);
 });
+
+test('必須の欄が空の行は、起動時に「シート名・行番号・内容」つきで報告され、保存エラーも行の内容を示す', () => {
+  const env = newEnv();
+  const sh = env.ss.getSheetByName('変更');
+  const col = sh.data[0].indexOf('講座');
+  assert.ok(col >= 0);
+  sh.data[2][col] = '';                          // 変更シートの3行目の「講座」を空にする（シート上の行番号 = 3）
+  const r = env.call('api_load');
+  assert.equal(r.problems.length, 1);
+  assert.deepEqual([r.problems[0].sheet, r.problems[0].row, r.problems[0].index, r.problems[0].missing], ['変更', 3, 1, ['講座']]);
+  assert.match(r.problems[0].cells, /変更ID=C-0001/);
+  assert.equal(r.tables.changes.length, 9);      // 表そのものは返す（画面側で外す）
+  assert.ok(r.tables.changes.every(x => !('_row' in x)));
+  // そのまま全行を保存しようとすると、どのシートの何行目かが分かるメッセージで弾かれる
+  assert.throws(() => env.call('api_saveTable', '変更'.length && 'changes', r.tables.changes), /「変更」シート: 2行目: 「講座」は必須です（この行: 変更ID=C-0001 日付=.*）/);
+  // 問題のない状態では報告なし
+  assert.deepEqual(newEnv().call('api_load').problems, []);
+});

@@ -362,7 +362,7 @@ function readTable_(key) {
   for (let i = 1; i < all.length; i++) {
     const r = all[i];
     if (idx.every(j => j < 0 || r[j] === '' || r[j] == null)) continue;
-    const o = {};
+    const o = { _row: i + 1 };   // シート上の行番号（画面へは渡さず、問題の報告にだけ使う）
     def.cols.forEach((c, k) => { o[c.key] = idx[k] < 0 ? '' : normCell_(c, r[idx[k]]); });
     rows.push(o);
   }
@@ -371,6 +371,15 @@ function readTable_(key) {
 
 /** 画面から送られた行を型に合わせて整える。不正ならエラーを投げる。 */
 function sanitizeRows_(key, rows) {
+  try { return sanitizeRowsRaw_(key, rows); } catch (e) { throw new Error('「' + SCHEMAS[key].sheet + '」シート: ' + e.message); }
+}
+
+/** 行の内容の要約（エラー表示用） */
+function rowPreview_(def, o) {
+  return def.cols.filter(c => o[c.key] !== '' && o[c.key] != null).map(c => c.label + '=' + o[c.key]).join(' ');
+}
+
+function sanitizeRowsRaw_(key, rows) {
   const def = SCHEMAS[key];
   if (!Array.isArray(rows)) throw new Error('行データが不正です');
   const out = [], rowNos = [];
@@ -384,7 +393,7 @@ function sanitizeRows_(key, rows) {
     });
     if (empty) return;
     def.cols.forEach(c => {
-      if (c.required && (o[c.key] === '' || o[c.key] == null)) throw new Error((i + 1) + '行目: 「' + c.label + '」は必須です');
+      if (c.required && (o[c.key] === '' || o[c.key] == null)) throw new Error((i + 1) + '行目: 「' + c.label + '」は必須です（この行: ' + rowPreview_(def, o) + '）');
       if (c.type === 'date' && o[c.key] !== '' && !isIso_(o[c.key])) throw new Error((i + 1) + '行目: 「' + c.label + '」の日付が正しくありません（' + o[c.key] + '）');
       if (c.type === 'time' && o[c.key] !== '' && toMinutes_(o[c.key]) == null) throw new Error((i + 1) + '行目: 「' + c.label + '」は HH:mm 形式で入力してください（' + o[c.key] + '）');
       if (c.type === 'int' && o[c.key] !== '' && typeof o[c.key] !== 'number') throw new Error((i + 1) + '行目: 「' + c.label + '」は数字で入力してください（' + o[c.key] + '）');
@@ -747,8 +756,17 @@ function menuLoadSample() {
 function api_load() {
   getSS_();
   ensureAllSheets_();
-  const tables = {};
-  TABLE_ORDER.forEach(k => { tables[k] = readTable_(k); });
+  const tables = {}, problems = [];
+  TABLE_ORDER.forEach(k => {
+    const def = SCHEMAS[k];
+    tables[k] = readTable_(k).map((r, index) => {
+      // 必須の欄が空の行（読み込めなかった・手で消した等）は、保存時に弾かれる原因になるので報告する
+      const missing = def.cols.filter(c => c.required && (r[c.key] === '' || r[c.key] == null)).map(c => c.label);
+      if (missing.length) problems.push({ table: k, sheet: def.sheet, index: index, row: r._row, missing: missing, cells: rowPreview_(def, r) });
+      const o = {}; def.cols.forEach(c => { o[c.key] = r[c.key]; });
+      return o;
+    });
+  });
   const schemas = {};
   TABLE_ORDER.forEach(k => {
     schemas[k] = { sheet: SCHEMAS[k].sheet, desc: SCHEMAS[k].desc, cols: SCHEMAS[k].cols.map(c => ({ key: c.key, label: c.label, type: c.type, required: !!c.required, width: c.width })) };
@@ -756,7 +774,7 @@ function api_load() {
   let appUrl = '', ssUrl = '';
   try { appUrl = ScriptApp.getService().getUrl() || ''; } catch (e) { appUrl = ''; }
   try { ssUrl = getSS_().getUrl(); } catch (e) { ssUrl = ''; }
-  return { title: APP_TITLE, today: todayIso_(), tz: tz_(), appUrl: appUrl, spreadsheetUrl: ssUrl, schemas: schemas, tables: tables };
+  return { title: APP_TITLE, today: todayIso_(), tz: tz_(), appUrl: appUrl, spreadsheetUrl: ssUrl, schemas: schemas, tables: tables, problems: problems };
 }
 
 function api_loadSample() {
