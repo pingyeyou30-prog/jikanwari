@@ -24,21 +24,22 @@ const MAX_RANGE_DAYS = 400;
 
 /**
  * 各シートの定義。列の順序を入れ替えても、見出し（label）で列を探すので動作します。
- *   type: text | int | date | time | weekday | daykind | op | ref:<table>
+ *   type: text | int | date | time | weekday | daykind | op | color | ref:<table>
  */
 const SCHEMAS = {
   teachers: {
     sheet: '教員',
-    desc: '担当者の一覧。カレンダーIDを入れると、その人の授業をGoogleカレンダーに登録できます。',
+    desc: '担当者の一覧。カレンダーIDを入れると、その人の授業をGoogleカレンダーに登録できます。色は時間割で教員名の文字色になります（「自動」なら自動で割り当て）。',
     cols: [
       { key: 'name', label: '氏名', type: 'text', required: true, width: 110 },
       { key: 'calendarId', label: 'カレンダーID', type: 'text', width: 320 },
-      { key: 'note', label: '備考', type: 'text', width: 200 }
+      { key: 'note', label: '備考', type: 'text', width: 200 },
+      { key: 'color', label: '色', type: 'color', width: 80 }
     ]
   },
   courses: {
     sheet: '講座',
-    desc: 'クラス × 科目（区分）の単位。授業時数（回数表）はこの単位で数えます。',
+    desc: 'クラス × 科目（区分）の単位。授業時数（回数表）はこの単位で数えます。クラス欄は先頭を半角の 1〜3（学年）にします（例: 1 / 2-3 / 3sv）。学年ごと・科目ごとに自動で色分けされます。',
     cols: [
       { key: 'id', label: '講座ID', type: 'text', required: true, width: 100 },
       { key: 'class', label: 'クラス', type: 'text', width: 80 },
@@ -108,6 +109,13 @@ const SCHEMAS = {
 const TABLE_ORDER = ['teachers', 'courses', 'base', 'terms', 'days', 'periods', 'changes'];
 
 /* ================================================================== 小さな共通関数 */
+
+/** クラス欄の先頭が半角の 1〜3（学年）か。空欄は可（クラスのない講座）。違えばエラーメッセージを返す。 */
+function classError_(cls) {
+  const c = String(cls == null ? '' : cls).trim();
+  if (!c || /^[1-3]/.test(c)) return '';
+  return 'クラス「' + c + '」の学年が読み取れません。先頭を半角の数字 1〜3 にしてください（例: 1 / 2-3 / 3sv）';
+}
 
 function pad2_(n) { return (n < 10 ? '0' : '') + n; }
 function isoToDays_(iso) { const p = iso.split('-'); return Math.round(Date.UTC(+p[0], +p[1] - 1, +p[2]) / 86400000); }
@@ -271,7 +279,11 @@ function addValidations_(sh, def) {
     if (c.type === 'weekday') rule = SpreadsheetApp.newDataValidation().requireValueInList(['月', '火', '水', '木', '金', '土', '日'], true).setAllowInvalid(false).build();
     else if (c.type === 'daykind') rule = SpreadsheetApp.newDataValidation().requireValueInList(DAY_KINDS, true).setAllowInvalid(false).build();
     else if (c.type === 'op') rule = SpreadsheetApp.newDataValidation().requireValueInList(['削除', '追加'], true).setAllowInvalid(false).build();
-    else if (c.type === 'ref:teachers') {
+    else if (def.sheet === SCHEMAS.courses.sheet && c.key === 'class' && i < 26) {
+      const L = String.fromCharCode(65 + i);
+      rule = SpreadsheetApp.newDataValidation().requireFormulaSatisfied('=OR(' + L + '2="",REGEXMATCH(TO_TEXT(' + L + '2),"^[1-3]"))')
+        .setAllowInvalid(false).setHelpText('学年が読み取れません。先頭を半角の 1〜3 にしてください（例: 1 / 2-3 / 3sv）').build();
+    } else if (c.type === 'ref:teachers') {
       const t = ss.getSheetByName(SCHEMAS.teachers.sheet);
       if (t) rule = SpreadsheetApp.newDataValidation().requireValueInRange(t.getRange('A2:A'), true).setAllowInvalid(true).build();
     } else if (c.type === 'ref:courses') {
@@ -363,6 +375,8 @@ function sanitizeRows_(key, rows) {
       if (c.type === 'int' && o[c.key] !== '' && typeof o[c.key] !== 'number') throw new Error((i + 1) + '行目: 「' + c.label + '」は数字で入力してください（' + o[c.key] + '）');
       if (c.type === 'weekday' && o[c.key] !== '' && WEEKDAY_CHARS.indexOf(o[c.key]) < 0) throw new Error((i + 1) + '行目: 「' + c.label + '」は 月〜日 のいずれかです（' + o[c.key] + '）');
       if (c.type === 'daykind' && DAY_KINDS.indexOf(o[c.key]) < 0 && o[c.key] !== '') throw new Error((i + 1) + '行目: 「' + c.label + '」は 休業 / 授業 のいずれかです');
+      if (c.type === 'color' && o[c.key] !== '' && !/^#[0-9a-fA-F]{6}$/.test(o[c.key])) throw new Error((i + 1) + '行目: 「' + c.label + '」は #rrggbb 形式で入力してください（' + o[c.key] + '）');
+      if (key === 'courses' && c.key === 'class' && classError_(o[c.key])) throw new Error((i + 1) + '行目: ' + classError_(o[c.key]));
       if (c.type === 'op' && (o[c.key] !== OP_LABELS.cancel && o[c.key] !== OP_LABELS.add)) throw new Error((i + 1) + '行目: 「' + c.label + '」は 削除 / 追加 のいずれかです');
     });
     out.push(o);
@@ -565,7 +579,7 @@ function clearTeacherEvents_(teacherName, from, to, dryRun) {
  */
 
 function sampleTables_() {
-  const teachers = ['野元', '守安', '平野', '北川'].map(n => ({ name: n, calendarId: '', note: '' }));
+  const teachers = ['野元', '守安', '平野', '北川'].map(n => ({ name: n, calendarId: '', note: '', color: '' }));
 
   const courses = [];
   const add = (id, cls, subject, part, abbr, teacher, eventName) =>
@@ -577,7 +591,7 @@ function sampleTables_() {
   add('2sv古', '2sv', '古典探究', '古', '古', '守安', '2sv古');
   add('2sv漢', '2sv', '古典探究', '漢', '漢', '野元', '2sv古');
   ['3-1', '3-2', '3-3', '3-4'].forEach(c => add(c + '論', c, '論理国語', '', '論', '平野', c + '論'));
-  add('選現探', '選', '現代文探究', '', '現探', '北川', '現探');
+  add('3選現探', '3選', '現代文探究', '', '現探', '北川', '現探');
   add('3sv古全', '3sv', '古典探究', '全', '古全', '平野', '3sv全');
   add('3sv古文', '3sv', '古典探究', '文', '古文', '野元', '古文');
   add('総探(守安)', '', '総合的な探究の時間', '', '総探', '守安', '総探');
@@ -587,8 +601,8 @@ function sampleTables_() {
   // 曜日 → 時限 → 講座ID
   const week = {
     '月': { 1: ['2-2論'], 2: ['2-3論'], 3: ['1-4現', '2-4論'], 4: ['1-1漢'], 5: ['2-1論', '3-3論'], 6: ['1-2漢', '3-1論'] },
-    '火': { 1: ['1-2現', '3sv古全'], 2: ['3sv古全'], 3: ['1-1現', '3-4論'], 4: ['1-3古', '3-2論'], 5: ['選現探'], 6: ['2-3論', '選現探'] },
-    '水': { 1: ['1-3現'], 2: ['1-2現'], 3: ['3sv古文', '選現探'], 4: ['3sv古文', '選現探'], 5: ['3-3論', '総探(守安)'], 6: ['総探(守安)', '総探(平野)'] },
+    '火': { 1: ['1-2現', '3sv古全'], 2: ['3sv古全'], 3: ['1-1現', '3-4論'], 4: ['1-3古', '3-2論'], 5: ['3選現探'], 6: ['2-3論', '3選現探'] },
+    '水': { 1: ['1-3現'], 2: ['1-2現'], 3: ['3sv古文', '3選現探'], 4: ['3sv古文', '3選現探'], 5: ['3-3論', '総探(守安)'], 6: ['総探(守安)', '総探(平野)'] },
     '木': { 1: ['2-4論'], 2: ['2-1論'], 3: ['3-4論'], 4: ['1-3漢', '3-1論'], 5: ['1-1古', '2sv漢'], 6: ['1-4漢', '2sv古'] },
     '金': { 1: ['1-4現'], 2: ['1-1現'], 3: ['1-2古', '1-3現'], 4: ['1-4古'], 5: ['2-2論', '3-2論'], 6: ['LHR(守安)'] }
   };

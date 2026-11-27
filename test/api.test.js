@@ -34,6 +34,7 @@ test('保存時の入力チェック（必須・日付・時刻・数字・曜�
   bad('base', { weekday: '祝', period: 1, courseId: 'a' }, /月〜日/);
   bad('changes', { id: 'a', date: '2026-04-01', period: 1, op: '変更', courseId: 'a' }, /削除 \/ 追加/);
   bad('terms', { no: 10, from: '2026-04-01', to: '' }, /1〜9/);
+  bad('teachers', { name: '平野', color: 'red' }, /#rrggbb/);
   assert.throws(() => env.call('api_saveTable', 'terms', [{ no: 1 }, { no: 1 }]), /重複/);
   assert.throws(() => env.call('api_saveTable', 'nai', []), /不明なテーブル/);
   // 正常系: 「月曜」「3限」「2026/4/1」も受け付けて正規化する。期間は初日だけでも保存できる
@@ -41,6 +42,29 @@ test('保存時の入力チェック（必須・日付・時刻・数字・曜�
   assert.deepEqual(env.call('api_load').tables.base, [{ weekday: '月', period: 3, courseId: 'a', from: '2026-04-01', to: '' }]);
   env.call('api_saveTable', 'terms', [{ no: 3, from: '2026-04-01', to: '' }]);
   assert.deepEqual(env.call('api_load').tables.terms, [{ no: 3, from: '2026-04-01', to: '' }]);
+});
+
+test('講座のクラス欄: 先頭が半角の 1〜3 でないと「学年が読み取れません」で拒否（空欄・学年のみ・集団名は可）', () => {
+  const env = newEnv({ sample: false });
+  const save = cls => env.call('api_saveTable', 'courses', [{ id: 'A', class: cls, subject: '現代の国語', abbr: '現' }]);
+  for (const bad of ['選', 'A1', '4-1', '0', '４', '１-1', ' x']) assert.throws(() => save(bad), /1行目: クラス「.*」の学年が読み取れません/, bad);
+  for (const ok of ['', '1', '2-3', '3sv', '3選', '1 組']) save(ok);
+  assert.equal(env.call('api_load').tables.courses[0].class, '1 組');
+  // 拒否したときは既存のデータが壊れない
+  assert.throws(() => save('選'));
+  assert.equal(env.call('api_load').tables.courses[0].class, '1 組');
+  // シートの入力規則（先頭が 1〜3）も付く
+  assert.ok(env.ss.getSheetByName('講座'));
+});
+
+test('教員の色: 保存・再読込できる（空欄は自動）', () => {
+  const env = newEnv();
+  const t = env.call('api_load').tables.teachers;
+  assert.ok(t.every(r => r.color === ''));
+  t[0].color = '#1A2B3C';
+  env.call('api_saveTable', 'teachers', t);
+  assert.equal(env.call('api_load').tables.teachers[0].color, '#1A2B3C');
+  assert.equal(env.ss.getSheetByName('教員').getRange(1, 4).getValues()[0][0], '色');
 });
 
 test('「1-1」のようなクラス名が日付に化けない（文字列として保存される）', () => {

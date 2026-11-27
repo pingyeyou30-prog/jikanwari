@@ -9,6 +9,8 @@ const { isDeepStrictEqual } = require('node:util');
 const { newEnv, run, tablesOf, loadCsv } = require('./helpers.js');
 
 const YEAR = 2026;
+// CSV の「選」（現代文探究の選択クラス）は、学年が読み取れるよう「3選」として登録している
+const CLASS_NAME = { 選: '3選' };
 const iso = (md) => { const [m, d] = md.split('/').map(Number); return `${YEAR}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; };
 
 // 上段の列 → 講座ID
@@ -43,7 +45,7 @@ for (const t of TERMS) {
       first = first || date; last = date;
       const key = `${date}|${r[2]}`;
       const cls = {}, tch = {};
-      classes.forEach((c, i) => { if (r[3 + i]) cls[c] = r[3 + i]; });
+      classes.forEach((c, i) => { if (r[3 + i]) cls[CLASS_NAME[c] || c] = r[3 + i]; });
       teachers.forEach((n, i) => { if (r[18 + i]) tch[n] = r[18 + i]; });
       expected[key] = { cls, tch };
     }

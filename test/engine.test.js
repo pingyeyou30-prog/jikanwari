@@ -151,3 +151,30 @@ test('カレンダー予定: 時限の時刻が未設定なら登録せず skipp
   assert.equal(ev.skipped.length, 1);
   assert.equal(ev.skipped[0].period, 7);
 });
+
+test('色: 学年はクラス欄の先頭の半角 1〜3、科目は同名なら同色、教員は設定色を優先して自動色を補う', () => {
+  assert.deepEqual(['1', '1-2', '2sv', '3選', '3', '選', 'A1', '４', '１-1', '0', ''].map(c => evalEngine(`gradeOf_(${JSON.stringify(c)})`)), [1, 1, 2, 3, 3, 0, 0, 0, 0, 0, 0]);
+  assert.equal(evalEngine('classError_("")'), '');
+  assert.equal(evalEngine('classError_("2sv")'), '');
+  assert.match(evalEngine('classError_("選")'), /学年が読み取れません/);
+
+  const m = R('m');
+  assert.equal(m.courses.find(c => c.id === '3選現探').grade, 3);
+  assert.equal(m.courses.find(c => c.id === '総探(守安)').grade, 0);      // クラスなし → 学年なし
+  const lesson = R(`expand_(ctx, '2026-06-02', '2026-06-02')`).lessons.find(l => l.courseId === '1-1現');
+  assert.equal(lesson.grade, 1);
+
+  const hues = R('subjectHues_(m.courses)');
+  const subjects = [...new Set(m.courses.map(c => c.subject))];
+  assert.deepEqual(Object.keys(hues), subjects);                          // 科目名ごとに1つ（言語文化は 1-1古/1-1漢… すべて同じ色）
+  assert.equal(new Set(Object.values(hues)).size, subjects.length);       // 科目どうしは別の色相
+  assert.deepEqual(R('subjectHues_(m.courses)'), hues);                   // 何度求めても同じ
+
+  const tc = R('teacherColors_(m.teachers)');
+  assert.ok(Object.values(tc).every(c => /^#[0-9a-f]{6}$/.test(c)));
+  assert.equal(new Set(Object.values(tc)).size, 4);
+  const set = R('teacherColors_(m.teachers)', `T.teachers[1].color = '#ff0000'`);
+  assert.equal(set['守安'], '#ff0000');
+  assert.equal(set['野元'], tc['野元']);                                   // 他の教員の自動色は変わらない
+  assert.equal(evalEngine('hslToHex_(0, 100, 50)'), '#ff0000');
+});
