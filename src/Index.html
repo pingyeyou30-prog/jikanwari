@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>授業時間割マネージャー</title>
+  <?!= include('Style') ?>
+</head>
+<body>
+  <div id="bar" class="bar" hidden></div>
+  <header class="top">
+    <div class="top-inner">
+      <h1>授業時間割マネージャー</h1>
+      <nav id="tabs" class="tabs" role="tablist" aria-label="メニュー"></nav>
+    </div>
+  </header>
+  <main id="main" class="main"><p class="muted pad">読み込み中…</p></main>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="modal" class="modal" hidden></div>
+  <?!= include('Client') ?>
+</body>
+</html>

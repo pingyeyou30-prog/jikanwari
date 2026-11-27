@@ -1,0 +1,15 @@
+{
+  "name": "jikanwari",
+  "version": "1.0.0",
+  "description": "授業時間割マネージャー — Googleスプレッドシート コンテナバインドの Apps Script ウェブアプリ",
+  "private": true,
+  "scripts": {
+    "test": "TZ=Asia/Tokyo node --test test/parity.test.js test/engine.test.js test/api.test.js",
+    "dev": "TZ=Asia/Tokyo node dev/server.js",
+    "push": "clasp push"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}

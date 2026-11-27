@@ -1,0 +1,824 @@
+<script>
+(function () {
+'use strict';
+
+/* =========================================================== 基本ユーティリティ */
+const DAYCH = ['日', '月', '火', '水', '木', '金', '土'];
+const $ = (s, el) => (el || document).querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let busyN = 0;
+function busy(d) { busyN += d; $('#bar').hidden = busyN <= 0; }
+
+/** サーバー関数を呼ぶ（google.script.run の Promise 版） */
+function api(name, ...args) {
+  busy(1);
+  return new Promise((res, rej) => {
+    google.script.run
+      .withSuccessHandler(r => { busy(-1); res(r); })
+      .withFailureHandler(e => { busy(-1); rej(new Error((e && e.message) || String(e))); })[name](...args);
+  });
+}
+
+function isoToDays(iso) { const p = iso.split('-'); return Math.round(Date.UTC(+p[0], +p[1] - 1, +p[2]) / 864e5); }
+function daysToIso(n) { const d = new Date(n * 864e5); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0'); }
+const addDays = (iso, n) => daysToIso(isoToDays(iso) + n);
+const wdOf = iso => new Date(isoToDays(iso) * 864e5).getUTCDay();
+const mondayOf = iso => { const w = wdOf(iso); return addDays(iso, w === 0 ? -6 : 1 - w); };
+const md = iso => { const p = iso.split('-'); return (+p[1]) + '/' + (+p[2]); };
+const mdw = iso => md(iso) + '(' + DAYCH[wdOf(iso)] + ')';
+const isIso = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+
+function toast(msg, kind) {
+  const el = document.createElement('div');
+  el.className = 'toast ' + (kind || '');
+  el.textContent = msg;
+  $('#toasts').appendChild(el);
+  setTimeout(() => el.remove(), kind === 'bad' ? 8000 : 3500);
+}
+const fail = e => toast(e.message || String(e), 'bad');
+
+/* ---- ダイアログ */
+let askResolve = null;
+function openModal(html) {
+  const m = $('#modal');
+  m.innerHTML = '<div class="dialog" role="dialog" aria-modal="true">' + html + '</div>';
+  m.hidden = false;
+  const f = m.querySelector('[autofocus]') || m.querySelector('button');
+  if (f) f.focus();
+}
+function closeModal() {
+  $('#modal').hidden = true; $('#modal').innerHTML = '';
+  if (askResolve) { const r = askResolve; askResolve = null; r(false); }
+}
+function ask(title, bodyHtml, okLabel, danger) {
+  return new Promise(res => {
+    openModal('<h3>' + esc(title) + '</h3><div>' + bodyHtml + '</div><div class="actions"><button class="btn" data-act="modal-no">キャンセル</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" data-act="modal-yes" autofocus>' + esc(okLabel || 'OK') + '</button></div>');
+    askResolve = res;
+  });
+}
+
+function getPath(o, path) { return path.split('.').reduce((a, k) => (a == null ? a : a[k]), o); }
+function setPath(o, path, v) {
+  const ks = path.split('.'); const last = ks.pop();
+  ks.reduce((a, k) => a[k], o)[last] = v;
+}
+
+/* =========================================================== 状態 */
+const TABS = [['counts', '授業時数'], ['tt', '時間割'], ['changes', '変更・交換'], ['cal', 'カレンダー連携'], ['masters', 'マスタ']];
+const S = {
+  boot: null, tab: 'counts',
+  counts: { termIdx: 0, from: '', to: '', view: 'courses', data: null, loading: false, open: {}, filter: { teacher: '', subject: '' } },
+  tt: { mode: 'teacher', who: '', week: '', data: null, loading: false },
+  chg: { list: null, form: null, pv: null, pvToken: 0 },
+  cal: { termIdx: 0, from: '', to: '', merge: true, results: [], running: false, draft: {} },
+  mst: { key: 'teachers', rows: null, dirty: false },
+  cache: { day: {} }
+};
+
+function invalidate() {
+  S.counts.data = null; S.tt.data = null; S.chg.list = null; S.cache.day = {};
+}
+
+function defaultTermIdx() {
+  const t = S.boot.terms, today = S.boot.today;
+  let i = t.findIndex(x => x.from <= today && today <= x.to);
+  if (i < 0) i = t.findIndex(x => x.from > today);
+  if (i < 0) i = t.length - 1;
+  return i < 0 ? 'custom' : i;
+}
+function rangeOf(st) {
+  if (String(st.termIdx) === 'custom') return { from: st.from, to: st.to };
+  const t = S.boot.terms[st.termIdx];
+  return t ? { from: t.from, to: t.to } : { from: st.from, to: st.to };
+}
+function setDefaults() {
+  const b = S.boot;
+  S.counts.termIdx = S.cal.termIdx = defaultTermIdx();
+  S.counts.from = S.cal.from = b.today; S.counts.to = S.cal.to = addDays(b.today, 27);
+  const r = rangeOf(S.counts);
+  const inTerm = b.terms.some(t => t.from <= b.today && b.today <= t.to);
+  S.tt.week = mondayOf(inTerm || !r.from ? b.today : (b.today < r.from ? r.from : r.to));
+  const first = b.teachers[0];
+  S.tt.who = first ? first.name : '';
+}
+
+/* =========================================================== 画面の骨格 */
+function renderTabs() {
+  const issues = S.boot.issues.filter(i => i.level === 'error').length;
+  $('#tabs').innerHTML = TABS.map(([k, label]) =>
+    '<button class="tab" role="tab" data-act="tab" data-v="' + k + '" aria-selected="' + (S.tab === k) + '">' + label +
+    (k === 'masters' && issues ? '<span class="badge bad">' + issues + '</span>' : '') + '</button>').join('');
+}
+
+function renderMain() {
+  renderTabs();
+  const v = { counts: viewCounts, tt: viewTT, changes: viewChanges, cal: viewCal, masters: viewMasters }[S.tab];
+  const welcome = S.boot.isEmpty && S.tab !== 'masters';
+  $('#main').innerHTML = welcome ? viewWelcome() : issueBanner() + v();
+  if (S.tab === 'changes' && !welcome) { renderPreview(); }
+}
+
+function issueBanner() {
+  const errs = S.boot.issues.filter(i => i.level === 'error');
+  const warns = S.boot.issues.filter(i => i.level !== 'error');
+  if (!errs.length && !warns.length) return '';
+  return '<div class="note ' + (errs.length ? 'bad' : 'warn') + ' banner" style="margin:0 0 12px">' +
+    '<span>データに ' + (errs.length ? '<b>エラー ' + errs.length + ' 件</b>' : '') + (errs.length && warns.length ? '・' : '') + (warns.length ? '注意 ' + warns.length + ' 件' : '') + ' の指摘があります。</span>' +
+    '<button class="btn sm" data-act="issues">内容を見る</button></div>';
+}
+
+function viewWelcome() {
+  return '<div class="panel"><h2>はじめに</h2>' +
+    '<p>まだデータがありません。次のどちらかで始められます。</p>' +
+    '<div class="row" style="margin:10px 0 16px"><button class="btn primary" data-act="sample">サンプルデータを読み込む（国語科4名・2026年度1学期）</button>' +
+    '<button class="btn" data-act="tab" data-v="masters">自分のデータを入力する</button></div>' +
+    '<ol><li><b>教員</b>（担当者）を登録します。</li><li><b>講座</b>（クラス×科目・担当教員）を登録します。</li><li><b>時限</b>の時刻、<b>期間</b>（授業時数を数える単位）、<b>日程</b>（休業日など）を登録します。</li><li><b>基本時間割</b>（毎週くり返す時間割）を登録します。</li></ol>' +
+    '<p class="hint">これらはスプレッドシートの同名のシートに保存されます。シートを直接編集しても構いません。</p></div>';
+}
+
+/* =========================================================== 授業時数 */
+function fmtDelta(n) {
+  if (!n) return '<span class="delta zero">—</span>';
+  return '<span class="delta ' + (n > 0 ? 'pos' : 'neg') + '">' + (n > 0 ? '+' : '') + n + '</span>';
+}
+
+function termSelect(st, ctl) {
+  const b = S.boot;
+  return '<label class="f">期間<select data-ctl="' + ctl + '-term">' +
+    b.terms.map((t, i) => '<option value="' + i + '"' + (String(st.termIdx) === String(i) ? ' selected' : '') + '>' + esc(t.name) + '（' + mdw(t.from) + '〜' + mdw(t.to) + '）</option>').join('') +
+    '<option value="custom"' + (String(st.termIdx) === 'custom' ? ' selected' : '') + '>日付を指定…</option></select></label>' +
+    (String(st.termIdx) === 'custom'
+      ? '<label class="f">開始<input type="date" data-ctl="' + ctl + '-from" value="' + esc(st.from) + '"></label><label class="f">終了<input type="date" data-ctl="' + ctl + '-to" value="' + esc(st.to) + '"></label>'
+      : '');
+}
+
+async function loadCounts() {
+  const r = rangeOf(S.counts);
+  if (!isIso(r.from) || !isIso(r.to)) { S.counts.data = null; return renderMain(); }
+  S.counts.loading = true; renderMain();
+  try { S.counts.data = await api('api_counts', r.from, r.to); } catch (e) { fail(e); S.counts.data = null; }
+  S.counts.loading = false; renderMain();
+}
+
+function viewCounts() {
+  const c = S.counts, d = c.data;
+  let h = '<div class="panel no-print"><div class="row">' + termSelect(c, 'c') +
+    '<span class="spacer"></span>' +
+    '<button class="btn" data-act="export"' + (d ? '' : ' disabled') + '>シートに出力</button>' +
+    '<button class="btn" data-act="print">印刷</button></div>' +
+    '<p class="hint">授業時数は「基本時間割 × 日程」に、登録済みの変更（交換・休講・補講）を反映した実際のコマ数です。「基本」は変更がなかった場合の数、「増減」はその差です。</p></div>';
+  if (!d) return h + '<div class="panel empty">' + (c.loading ? '集計中…' : '期間を選んでください') + '</div>';
+
+  h += '<div class="cards">' +
+    '<div class="card"><div class="k">授業時数（合計）</div><div class="v">' + d.total + '</div><div class="s">' + mdw(d.from) + ' 〜 ' + mdw(d.to) + '</div></div>' +
+    '<div class="card"><div class="k">基本時間割どおりなら</div><div class="v">' + d.baseTotal + '</div><div class="s">変更による増減 ' + fmtDelta(d.total - d.baseTotal) + '</div></div>' +
+    '<div class="card"><div class="k">授業日数</div><div class="v">' + d.teachingDays + '</div><div class="s">休業日・週末を除く</div></div>' +
+    '<div class="card"><div class="k">講座数</div><div class="v">' + d.courses.filter(x => x.count > 0).length + '</div><div class="s">授業のある講座</div></div></div>';
+  if (d.unapplied && d.unapplied.length) {
+    h += '<div class="note bad" style="margin:0 0 12px">適用されていない変更が ' + d.unapplied.length + ' 件あります（「変更・交換」タブで確認してください）。</div>';
+  }
+
+  const views = [['courses', '講座別'], ['subjects', '科目別'], ['teachers', '担当者別'], ['classes', 'クラス別'], ['grid', '回数表（第N回の日付）']];
+  h += '<div class="panel"><div class="row center no-print" style="margin-bottom:12px"><div class="seg">' +
+    views.map(([k, l]) => '<button data-act="cview" data-v="' + k + '" aria-pressed="' + (c.view === k) + '">' + l + '</button>').join('') + '</div>';
+  if (c.view === 'courses' || c.view === 'grid') {
+    h += '<label class="f" style="flex-direction:row;align-items:center;gap:6px">担当<select data-ctl="c-teacher"><option value="">すべて</option>' +
+      S.boot.teachers.map(t => '<option' + (c.filter.teacher === t.name ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select></label>' +
+      '<label class="f" style="flex-direction:row;align-items:center;gap:6px">科目<select data-ctl="c-subject"><option value="">すべて</option>' +
+      S.boot.subjects.map(s => '<option' + (c.filter.subject === s ? ' selected' : '') + '>' + esc(s) + '</option>').join('') + '</select></label>';
+  }
+  h += '</div>';
+  h += { courses: countsCourses, subjects: countsSubjects, teachers: countsTeachers, classes: countsClasses, grid: countsGrid }[c.view](d);
+  return h + '</div>';
+}
+
+function filteredCourses(d) {
+  const f = S.counts.filter;
+  return d.courses.filter(c => (!f.teacher || c.teacher === f.teacher || c.teachers[f.teacher]) && (!f.subject || c.subject === f.subject));
+}
+
+function countsCourses(d) {
+  const rows = filteredCourses(d);
+  if (!rows.length) return '<div class="empty">該当する講座がありません</div>';
+  const max = Math.max(1, ...rows.map(c => c.count));
+  let sum = 0, base = 0;
+  const body = rows.map(c => {
+    sum += c.count; base += c.base;
+    const open = !!S.counts.open[c.courseId];
+    const others = Object.keys(c.teachers).filter(n => n !== c.teacher).map(n => esc(n) + ' ' + c.teachers[n] + '回');
+    let r = '<tr class="' + (open ? 'open' : '') + '" style="cursor:pointer" data-act="toggle" data-id="' + esc(c.courseId) + '">' +
+      '<td>' + esc(c.subject) + (c.part ? '<span class="muted">（' + esc(c.part) + '）</span>' : '') + '</td>' +
+      '<td>' + esc(c.class) + '</td><td><b>' + esc(c.label) + '</b></td>' +
+      '<td>' + esc(c.teacher) + (others.length ? ' <span class="badge warn" title="担当を変更した授業">' + others.join('・') + '</span>' : '') + '</td>' +
+      '<td class="bar-cell"><i style="--w:' + Math.round(c.count / max * 100) + '%"></i><span><b>' + c.count + '</b></span></td>' +
+      '<td class="num">' + c.base + '</td><td class="num">' + fmtDelta(c.delta) + '</td><td class="num">' + c.days + '</td>' +
+      '<td class="muted nowrap">' + (open ? '▾' : '▸') + '</td></tr>';
+    if (open) {
+      r += '<tr class="detail"><td colspan="9">' + (c.entries.length
+        ? '<div class="chips">' + c.entries.map((e, i) => '<span class="chipd' + (e.changed ? ' chg' : '') + '" title="' + esc(e.note || '') + '"><i>' + (i + 1) + '</i>' + esc(e.text) + (e.periods.length > 1 ? ' <i>×' + e.periods.length + '</i>' : '') + '</span>').join('') + '</div>'
+        : '<span class="muted">この期間に授業はありません</span>') + '</td></tr>';
+    }
+    return r;
+  }).join('');
+  return '<div class="tablewrap"><table class="t"><thead><tr><th>科目</th><th>クラス</th><th>講座</th><th>担当</th><th>授業時数</th><th class="num">基本</th><th class="num">増減</th><th class="num">実施日数</th><th></th></tr></thead><tbody>' + body +
+    '<tr><td colspan="4"><b>合計</b></td><td class="num"><b>' + sum + '</b></td><td class="num">' + base + '</td><td class="num">' + fmtDelta(sum - base) + '</td><td colspan="2"></td></tr></tbody></table></div>' +
+    '<p class="hint">行をクリックすると、第N回の授業日が開きます（オレンジは変更で追加された授業）。</p>';
+}
+
+function aggTable(list, label, extra) {
+  const rows = list.filter(a => a.count || a.base);
+  if (!rows.length) return '<div class="empty">データがありません</div>';
+  const max = Math.max(1, ...rows.map(a => a.count));
+  return '<div class="tablewrap"><table class="t"><thead><tr><th>' + label + '</th><th class="num">授業時数</th><th class="num">基本</th><th class="num">増減</th>' + (extra ? '<th>内訳</th>' : '') + '</tr></thead><tbody>' +
+    rows.map(a => '<tr><td><b>' + esc(a.name) + '</b></td><td class="bar-cell"><i style="--w:' + Math.round(a.count / max * 100) + '%"></i><span><b>' + a.count + '</b></span></td><td class="num">' + a.base + '</td><td class="num">' + fmtDelta(a.delta) + '</td>' +
+      (extra ? '<td class="small muted">' + Object.keys(a.bySubject).map(s => esc(s) + ' ' + a.bySubject[s]).join(' ／ ') + '</td>' : '') + '</tr>').join('') +
+    '<tr><td><b>合計</b></td><td class="num"><b>' + rows.reduce((x, a) => x + a.count, 0) + '</b></td><td class="num">' + rows.reduce((x, a) => x + a.base, 0) + '</td><td colspan="' + (extra ? 2 : 1) + '"></td></tr></tbody></table></div>';
+}
+const countsSubjects = d => aggTable(d.subjects, '科目');
+const countsTeachers = d => aggTable(d.teachers, '担当者', true);
+const countsClasses = d => aggTable(d.classes, 'クラス', true);
+
+function countsGrid(d) {
+  const rows = filteredCourses(d).filter(c => c.count > 0);
+  if (!rows.length) return '<div class="empty">該当する講座がありません</div>';
+  const n = Math.max(...rows.map(c => c.entries.length));
+  let h = '<div class="tablewrap"><table class="t grid"><thead><tr><th class="rowh"></th>' + rows.map(c => '<th>' + esc(c.abbr) + '</th>').join('') + '</tr>' +
+    '<tr><th class="rowh">科目</th>' + rows.map(c => '<th>' + esc(c.subject) + '</th>').join('') + '</tr>' +
+    '<tr><th class="rowh">クラス</th>' + rows.map(c => '<th>' + esc(c.class || '—') + '</th>').join('') + '</tr>' +
+    '<tr><th class="rowh">授業時数</th>' + rows.map(c => '<th>' + c.count + (c.days !== c.count ? '<small class="muted">（' + c.days + '日）</small>' : '') + '</th>').join('') + '</tr></thead><tbody>';
+  for (let i = 0; i < n; i++) {
+    h += '<tr><th class="rowh">第' + (i + 1) + '回</th>' + rows.map(c => {
+      const e = c.entries[i];
+      return e ? '<td class="' + (e.changed ? 'chg' : '') + '" title="' + esc(e.note || '') + '">' + esc(e.text) + esc(c.abbr) + (e.periods.length > 1 ? ' ×' + e.periods.length : '') + '</td>' : '<td></td>';
+    }).join('') + '</tr>';
+  }
+  return h + '</tbody></table></div><p class="hint">元のスプレッドシートの上段と同じ並びです（連続する授業は「×2」でまとめています）。</p>';
+}
+
+/* =========================================================== 時間割（週間） */
+async function loadTT() {
+  S.tt.loading = true; renderMain();
+  try { S.tt.data = await api('api_timetable', S.tt.week, addDays(S.tt.week, 6)); } catch (e) { fail(e); S.tt.data = null; }
+  S.tt.loading = false; renderMain();
+}
+
+function ttWhoOptions() {
+  if (S.tt.mode === 'teacher') return S.boot.teachers.map(t => t.name);
+  if (S.tt.mode === 'class') return S.boot.classes;
+  return [];
+}
+
+function viewTT() {
+  const t = S.tt, b = S.boot, d = t.data;
+  const opts = ttWhoOptions();
+  if (t.mode !== 'all' && opts.indexOf(t.who) < 0) t.who = opts[0] || '';
+  let h = '<div class="panel no-print"><div class="row center">' +
+    '<div class="seg"><button data-act="tmode" data-v="teacher" aria-pressed="' + (t.mode === 'teacher') + '">教員別</button><button data-act="tmode" data-v="class" aria-pressed="' + (t.mode === 'class') + '">クラス別</button><button data-act="tmode" data-v="all" aria-pressed="' + (t.mode === 'all') + '">全体</button></div>' +
+    (t.mode === 'all' ? '' : '<label class="f" style="flex-direction:row;align-items:center;gap:6px"><select data-ctl="t-who">' + opts.map(o => '<option' + (o === t.who ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + '</select></label>') +
+    '<span class="spacer"></span>' +
+    '<button class="btn" data-act="tweek" data-v="-7">◀ 前週</button><button class="btn" data-act="tweek" data-v="0">今週</button><button class="btn" data-act="tweek" data-v="7">翌週 ▶</button>' +
+    '<input type="date" data-ctl="t-date" value="' + esc(t.week) + '" aria-label="週を指定"></div>' +
+    '<p class="hint">' + mdw(t.week) + ' 〜 ' + mdw(addDays(t.week, 6)) + '　／　コマをクリックすると、交換・移動・休講の登録ができます。<span class="badge chg">変更</span>は交換などで追加された授業、<s>取り消し線</s>は変更で削除された授業です。</p></div>';
+  if (!d) return h + '<div class="panel empty">' + (t.loading ? '読み込み中…' : '読み込めませんでした') + '</div>';
+
+  const dates = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(t.week, i));
+  const show = dates.filter((dt, i) => i < 5 || d.lessons.some(l => l.date === dt) || (d.days[dt] && d.days[dt].isClassDay));
+  const match = l => t.mode === 'all' || (t.mode === 'teacher' ? l.teacher === t.who : l.class === t.who);
+  const conf = new Set(); d.conflicts.forEach(c => c.lessonIds.forEach(id => conf.add(id)));
+  const idx = {};
+  d.lessons.filter(match).forEach(l => { (idx[l.date + '|' + l.period] = idx[l.date + '|' + l.period] || { l: [], c: [] }).l.push(l); });
+  d.cancelled.filter(match).forEach(l => { (idx[l.date + '|' + l.period] = idx[l.date + '|' + l.period] || { l: [], c: [] }).c.push(l); });
+  const periods = b.periods.map(p => ({ no: p.period, start: p.start, end: p.end }));
+  [...d.lessons, ...d.cancelled].forEach(l => { if (!periods.some(p => p.no === l.period)) periods.push({ no: l.period, start: '', end: '' }); });
+  periods.sort((x, y) => x.no - y.no);
+  const maxP = Math.max(0, ...d.lessons.map(l => l.period), ...d.cancelled.map(l => l.period));
+  const shownPeriods = periods.filter(p => p.no <= Math.max(maxP, 6));
+
+  const sub = l => t.mode === 'teacher' ? l.subject + (l.part ? '・' + l.part : '') : l.teacher;
+  h += '<div class="panel" style="padding:0"><div class="tablewrap" style="border:0"><table class="tt"><thead><tr><th class="ph"></th>' +
+    show.map(dt => {
+      const s = d.days[dt] || {};
+      return '<th class="' + (dt === b.today ? 'today' : '') + '">' + mdw(dt) + (s.isClassDay ? (s.reason ? '<small>' + esc(s.reason) + '</small>' : (s.lastPeriod ? '<small>' + s.lastPeriod + '限まで</small>' : '')) : '<small>' + esc(s.reason || '授業なし') + '</small>') + '</th>';
+    }).join('') + '</tr></thead><tbody>' +
+    shownPeriods.map(p => '<tr><th class="ph">' + p.no + '限' + (p.start ? '<small>' + p.start + '–' + p.end + '</small>' : '') + '</th>' +
+      show.map(dt => {
+        const s = d.days[dt] || {};
+        const cell = idx[dt + '|' + p.no] || { l: [], c: [] };
+        const cls = (!s.isClassDay && !cell.l.length ? 'off' : '') + (dt === b.today ? ' today' : '');
+        return '<td class="' + cls + '">' +
+          cell.l.map(l => '<button class="lchip' + (l.source === 'add' ? ' chg' : '') + (conf.has(l.id) ? ' conf' : '') + '" data-act="lesson" data-id="' + esc(l.id) + '" title="' + esc(l.note || '') + '"><b>' + esc(t.mode === 'class' ? l.abbr : l.label) + '</b><small>' + esc(sub(l)) + (l.source === 'add' ? ' ・変更' : '') + '</small></button>').join('') +
+          cell.c.map(l => '<button class="lchip cx" data-act="cancelled" data-id="' + esc(l.id) + '" title="' + esc(l.note || '') + '"><b>' + esc(t.mode === 'class' ? l.abbr : l.label) + '</b><small>' + esc(l.note || '変更で削除') + '</small></button>').join('') +
+          '</td>';
+      }).join('') + '</tr>').join('') + '</tbody></table></div></div>';
+  if (d.conflicts.length) {
+    h += '<div class="note bad no-print"><b>重複があります</b><ul>' + d.conflicts.map(c => '<li>' + esc(c.message) + '</li>').join('') + '</ul></div>';
+  }
+  return h;
+}
+
+function lessonById(id) { return S.tt.data && S.tt.data.lessons.find(l => l.id === id); }
+
+function openLesson(id) {
+  const l = lessonById(id);
+  if (!l) return;
+  openModal('<h3>' + esc(l.label) + '　<span class="muted" style="font-weight:400">' + mdw(l.date) + ' ' + l.period + '限</span></h3>' +
+    '<dl class="kv"><dt>科目</dt><dd>' + esc(l.subject) + (l.part ? '（' + esc(l.part) + '）' : '') + '</dd><dt>クラス</dt><dd>' + esc(l.class || '—') + '</dd><dt>担当</dt><dd>' + esc(l.teacher) + '</dd>' +
+    '<dt>時間</dt><dd>' + (l.start ? esc(l.start) + '〜' + esc(l.end) : '—') + '</dd>' +
+    (l.source === 'add' ? '<dt>変更</dt><dd><span class="badge chg">変更で追加</span> ' + esc(l.changeId) + (l.note ? '　' + esc(l.note) : '') + '</dd>' : '') + '</dl>' +
+    '<div class="actions"><button class="btn" data-act="modal-no">閉じる</button>' +
+    '<button class="btn" data-act="start" data-k="cancel" data-id="' + esc(id) + '">休講にする</button>' +
+    '<button class="btn" data-act="start" data-k="move" data-id="' + esc(id) + '">別のコマへ移動</button>' +
+    '<button class="btn primary" data-act="start" data-k="swap" data-id="' + esc(id) + '">他の授業と交換</button></div>');
+}
+
+function openCancelled(id) {
+  const c = S.tt.data.cancelled.find(x => x.id === id);
+  if (!c) return;
+  openModal('<h3><s>' + esc(c.label) + '</s>　<span class="muted" style="font-weight:400">' + mdw(c.date) + ' ' + c.period + '限</span></h3>' +
+    '<p>この授業は変更 <b>' + esc(c.changeId) + '</b> により、このコマから外れています。</p>' + (c.note ? '<p class="note info">' + esc(c.note) + '</p>' : '') +
+    '<div class="actions"><button class="btn" data-act="modal-no">閉じる</button><button class="btn primary" data-act="tab" data-v="changes">変更・交換を開く</button></div>');
+}
+
+/* =========================================================== 変更・交換 */
+const KIND_LABEL = { swap: '交換（授業どうしを入れ替え）', move: '移動（他教科の先生との交換・空きコマへ）', cancel: '休講', add: '補講（追加）' };
+const keyOf = l => l.period + '|' + l.courseId;
+
+function newForm(kind) {
+  const d = S.tt.week || S.boot.today;
+  return { kind: kind || 'swap', note: '', a: { date: d, who: '', key: '' }, b: { date: d, who: '', key: '' }, to: { date: d, period: '' }, newTeacher: '', add: { courseId: '', date: d, period: '', teacher: '' } };
+}
+
+async function ensureDay(date) {
+  if (!isIso(date) || S.cache.day[date]) return;
+  try { S.cache.day[date] = (await api('api_timetable', date, date)).lessons; } catch (e) { fail(e); S.cache.day[date] = []; }
+}
+const lessonOfPicker = p => (S.cache.day[p.date] || []).find(l => keyOf(l) === p.key);
+
+async function loadChanges() {
+  if (!S.chg.form) S.chg.form = newForm('swap');
+  const f = S.chg.form;
+  await Promise.all([ensureDay(f.a.date), f.kind === 'swap' ? ensureDay(f.b.date) : null]);
+  try { S.chg.list = await api('api_changes'); } catch (e) { fail(e); S.chg.list = []; }
+  renderMain();
+  schedulePreview();
+}
+
+function pickerHtml(path, p, legend) {
+  const lessons = S.cache.day[p.date];
+  const opts = (lessons || []).filter(l => !p.who || l.teacher === p.who);
+  return '<fieldset class="picker"><legend>' + legend + '</legend><div class="row">' +
+    '<label class="f">日付<input type="date" data-bind="' + path + '.date" value="' + esc(p.date) + '"></label>' +
+    '<label class="f">教員で絞る<select data-bind="' + path + '.who"><option value="">全員</option>' + S.boot.teachers.map(t => '<option' + (p.who === t.name ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select></label></div>' +
+    '<label class="f">授業<select data-bind="' + path + '.key"><option value="">' + (lessons ? (opts.length ? '選択してください' : 'この日の授業はありません') : '日付を選んでください') + '</option>' +
+    opts.map(l => '<option value="' + esc(keyOf(l)) + '"' + (p.key === keyOf(l) ? ' selected' : '') + '>' + l.period + '限　' + esc(l.label) + '（' + esc(l.teacher) + '）' + (l.source === 'add' ? '・変更' : '') + '</option>').join('') + '</select></label>' +
+    (p.date ? '<span class="small muted">' + (isIso(p.date) ? mdw(p.date) : '') + '</span>' : '') + '</fieldset>';
+}
+
+function periodSelect(path, val) {
+  return '<select data-bind="' + path + '"><option value="">選択</option>' + S.boot.periods.map(p => '<option value="' + p.period + '"' + (String(val) === String(p.period) ? ' selected' : '') + '>' + p.period + '限（' + p.start + '〜' + p.end + '）</option>').join('') + '</select>';
+}
+function teacherSelect(path, val, blank) {
+  return '<select data-bind="' + path + '"><option value="">' + blank + '</option>' + S.boot.teachers.map(t => '<option' + (val === t.name ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>';
+}
+
+function formHtml() {
+  const f = S.chg.form;
+  let h = '<div class="kinds">' + Object.keys(KIND_LABEL).map(k => '<button class="btn' + (f.kind === k ? ' primary' : '') + '" data-act="kind" data-v="' + k + '">' + KIND_LABEL[k] + '</button>').join('') + '</div>';
+  if (f.kind === 'swap') {
+    h += '<p class="hint">交換する2つの授業を選びます（担当者・クラスが違っても構いません）。それぞれの授業が、相手の日付・時限に移ります。</p><div class="pickers">' + pickerHtml('a', f.a, '授業 A') + pickerHtml('b', f.b, '授業 B') + '</div>';
+  } else if (f.kind === 'move') {
+    h += '<p class="hint">自分たちの授業を別の日・時限へ移します。移動先にあった他教科の授業（相手の先生）は管理対象外なので、相手先は備考に書いてください。</p>' +
+      '<div class="pickers">' + pickerHtml('a', f.a, '移動する授業') +
+      '<fieldset class="picker"><legend>移動先</legend><div class="row"><label class="f">日付<input type="date" data-bind="to.date" value="' + esc(f.to.date) + '"></label><label class="f">時限' + periodSelect('to.period', f.to.period) + '</label></div>' +
+      '<label class="f">担当を変更する場合（代講など）' + teacherSelect('newTeacher', f.newTeacher, '変更しない') + '</label></fieldset></div>';
+  } else if (f.kind === 'cancel') {
+    h += '<p class="hint">その授業を、実施しないコマにします（授業時数からも引かれます）。</p><div class="pickers">' + pickerHtml('a', f.a, '休講にする授業') + '</div>';
+  } else {
+    h += '<p class="hint">講座・日付・時限を指定して授業を追加します（補講・行事のかわりの授業など）。</p>' +
+      '<div class="pickers"><fieldset class="picker"><legend>追加する授業</legend><label class="f">講座<select data-bind="add.courseId"><option value="">選択してください</option>' +
+      S.boot.courses.map(c => '<option value="' + esc(c.id) + '"' + (f.add.courseId === c.id ? ' selected' : '') + '>' + esc(c.label) + '　' + esc(c.subject) + (c.part ? '（' + esc(c.part) + '）' : '') + '・' + esc(c.teacher) + '</option>').join('') + '</select></label>' +
+      '<div class="row"><label class="f">日付<input type="date" data-bind="add.date" value="' + esc(f.add.date) + '"></label><label class="f">時限' + periodSelect('add.period', f.add.period) + '</label></div>' +
+      '<label class="f">担当（講座の担当と違う場合）' + teacherSelect('add.teacher', f.add.teacher, '講座の担当どおり') + '</label></fieldset></div>';
+  }
+  h += '<label class="f" style="margin-top:12px">相手先・備考（カレンダーの説明欄と時間割に表示されます）<input type="text" data-note="1" value="' + esc(f.note) + '" placeholder="例: 田部先生 政経と交換"></label>';
+  return h;
+}
+
+function viewChanges() {
+  const list = S.chg.list;
+  let h = '<div class="panel"><h2>変更を登録する</h2><div id="chg-form">' + formHtml() + '</div>' +
+    '<div id="chg-preview"></div>' +
+    '<div class="row" style="margin-top:12px"><button class="btn primary" id="chg-save" data-act="save-change" disabled>この変更を登録</button><button class="btn" data-act="reset-form">入力をクリア</button></div></div>';
+  h += '<div class="panel"><h2>登録済みの変更' + (list ? '（' + list.length + '件）' : '') + '</h2>';
+  if (!list) h += '<div class="empty">読み込み中…</div>';
+  else if (!list.length) h += '<div class="empty">まだ変更はありません</div>';
+  else {
+    h += list.map(g => '<div class="change' + (g.hasProblem ? ' problem' : '') + '"><h4><span class="badge">' + esc(g.id) + '</span>' +
+      '<span>' + (g.from ? mdw(g.from) + (g.to !== g.from ? ' 〜 ' + mdw(g.to) : '') : '') + '</span>' +
+      (g.note ? '<span>' + esc(g.note) + '</span>' : '<span class="muted">（備考なし）</span>') +
+      (g.hasProblem ? '<span class="badge bad">適用できない操作あり</span>' : '') +
+      '<span class="spacer"></span><button class="btn sm danger" data-act="del-change" data-id="' + esc(g.id) + '">取り消す</button></h4>' +
+      '<ul class="ops">' + g.ops.map(o => '<li><span class="op-tag ' + (o.op || '') + '">' + (o.op === 'cancel' ? '削除' : o.op === 'add' ? '追加' : '?') + '</span>' +
+        (isIso(o.date) ? mdw(o.date) : esc(o.date || '日付なし')) + ' ' + o.period + '限　' + esc(o.label) + '（' + esc(o.teacher) + '）' +
+        (o.problem ? ' <span class="badge bad">' + esc(o.problem) + '</span>' : '') + '</li>').join('') + '</ul></div>').join('');
+    h += '<p class="hint">「取り消す」と、その変更の記録が削除され、時間割・授業時数は元の状態に戻ります（Googleカレンダーは再同期で反映されます）。</p>';
+  }
+  return h + '</div>';
+}
+
+/** フォームの内容を、サーバーに送る操作の一覧にする */
+function buildOps(f) {
+  const note = f.note.trim();
+  const mk = (op, date, period, courseId, teacher) => ({ op: op, date: date, period: Number(period), courseId: courseId, teacher: teacher || '', note: note });
+  if (f.kind === 'add') {
+    if (!f.add.courseId) return { error: '講座を選んでください' };
+    if (!isIso(f.add.date)) return { error: '日付を入力してください' };
+    if (!f.add.period) return { error: '時限を選んでください' };
+    return { ops: [mk('add', f.add.date, f.add.period, f.add.courseId, f.add.teacher)] };
+  }
+  const A = lessonOfPicker(f.a);
+  if (!A) return { error: (f.kind === 'swap' ? '授業 A' : '授業') + 'を選んでください' };
+  if (f.kind === 'cancel') return { ops: [mk('cancel', A.date, A.period, A.courseId)] };
+  if (f.kind === 'move') {
+    if (!isIso(f.to.date) || !f.to.period) return { error: '移動先の日付と時限を選んでください' };
+    if (f.to.date === A.date && Number(f.to.period) === A.period) return { error: '移動先が元と同じコマです' };
+    return { ops: [mk('cancel', A.date, A.period, A.courseId), mk('add', f.to.date, f.to.period, A.courseId, f.newTeacher || A.teacher)] };
+  }
+  const B = lessonOfPicker(f.b);
+  if (!B) return { error: '授業 B を選んでください' };
+  if (A.date === B.date && A.period === B.period) return { error: '授業 A と B が同じコマです' };
+  return { ops: [
+    mk('cancel', A.date, A.period, A.courseId), mk('cancel', B.date, B.period, B.courseId),
+    mk('add', B.date, B.period, A.courseId, A.teacher), mk('add', A.date, A.period, B.courseId, B.teacher)
+  ] };
+}
+
+function opLine(o) {
+  const c = S.boot.courses.find(x => x.id === o.courseId);
+  return '<li><span class="op-tag ' + o.op + '">' + (o.op === 'cancel' ? '削除' : '追加') + '</span>' + mdw(o.date) + ' ' + o.period + '限　' + esc(c ? c.label : o.courseId) + (o.teacher ? '（' + esc(o.teacher) + '）' : (c ? '（' + esc(c.teacher) + '）' : '')) + '</li>';
+}
+
+function renderPreview() {
+  const box = $('#chg-preview'), btn = $('#chg-save');
+  if (!box) return;
+  const pv = S.chg.pv;
+  let h = '', ok = false;
+  if (!pv) h = '';
+  else if (pv.error) h = '<div class="note info">' + esc(pv.error) + '</div>';
+  else {
+    const r = pv.r;
+    h = '<div class="note info"><b>登録される内容</b><ul class="ops">' + pv.ops.map(opLine).join('') + '</ul></div>';
+    if (r.unapplied.length) h += '<div class="note bad"><b>登録できません</b><ul>' + r.unapplied.map(u => '<li>' + esc(u.reason) + '</li>').join('') + '</ul></div>';
+    else {
+      ok = true;
+      if (r.conflicts.length) h += '<div class="note warn"><b>この変更で重複が生じます</b>（登録は可能です）<ul>' + r.conflicts.map(c => '<li>' + esc(c.message) + '</li>').join('') + '</ul></div>';
+      else h += '<div class="note ok">重複はありません。</div>';
+    }
+  }
+  box.innerHTML = h;
+  if (btn) btn.disabled = !ok;
+}
+
+let pvTimer = null;
+function schedulePreview() {
+  clearTimeout(pvTimer);
+  pvTimer = setTimeout(runPreview, 150);
+}
+async function runPreview() {
+  if (S.tab !== 'changes' || !S.chg.form) return;
+  const token = ++S.chg.pvToken;
+  const { ops, error } = buildOps(S.chg.form);
+  if (error) { S.chg.pv = { error }; return renderPreview(); }
+  try {
+    const r = await api('api_previewChange', ops);
+    if (token !== S.chg.pvToken) return;
+    S.chg.pv = { ops, r };
+  } catch (e) { if (token !== S.chg.pvToken) return; S.chg.pv = { error: e.message }; }
+  renderPreview();
+}
+
+async function saveChange() {
+  const { ops, error } = buildOps(S.chg.form);
+  if (error) return toast(error, 'bad');
+  const pv = S.chg.pv && S.chg.pv.r;
+  if (pv && pv.conflicts.length) {
+    const yes = await ask('重複があります', '<ul>' + pv.conflicts.map(c => '<li>' + esc(c.message) + '</li>').join('') + '</ul><p>このまま登録しますか？</p>', '登録する');
+    if (!yes) return;
+  }
+  try {
+    const r = await api('api_addChange', ops, S.chg.form.note);
+    toast('変更 ' + r.id + ' を登録しました', 'ok');
+    const kind = S.chg.form.kind;
+    invalidate(); S.chg.form = newForm(kind); S.chg.pv = null;
+    await loadChanges();
+  } catch (e) { fail(e); }
+}
+
+async function startChange(kind, id) {
+  const l = lessonById(id);
+  if (!l) return;
+  closeModal();
+  S.chg.form = newForm(kind);
+  const f = S.chg.form;
+  S.cache.day[l.date] = S.tt.data.lessons.filter(x => x.date === l.date);
+  f.a = { date: l.date, who: l.teacher, key: keyOf(l) };
+  f.b = { date: l.date, who: '', key: '' };
+  f.to = { date: l.date, period: '' };
+  S.tab = 'changes'; S.chg.pv = null;
+  renderMain();
+  await loadChanges();
+}
+
+/* =========================================================== カレンダー連携 */
+function viewCal() {
+  const c = S.cal, b = S.boot, r = rangeOf(c);
+  let h = '<div class="panel"><h2>Googleカレンダーに授業を登録する</h2>' +
+    '<div class="row">' + termSelect(c, 'k') +
+    '<label class="f" style="flex-direction:row;align-items:center;gap:6px;padding-bottom:6px"><input type="checkbox" data-ctl="k-merge"' + (c.merge ? ' checked' : '') + '> 連続する授業を1つの予定にまとめる</label></div>' +
+    '<p class="hint">このアプリが作った予定（目印つき）だけを作成・更新・削除します。本人が手で入れた予定には触れません。何度実行しても重複せず、交換などの変更は次回の同期で反映されます。</p></div>';
+
+  h += '<div class="panel"><div class="row center" style="margin-bottom:10px"><h2 style="margin:0">教員ごとのカレンダー</h2><span class="spacer"></span>' +
+    '<button class="btn primary" data-act="sync-all"' + (c.running ? ' disabled' : '') + '>IDのある全員を同期</button></div>';
+  if (!b.teachers.length) h += '<div class="empty">教員が登録されていません（マスタ → 教員）</div>';
+  else {
+    h += '<div class="tablewrap"><table class="t"><thead><tr><th>氏名</th><th class="num">週コマ数</th><th>カレンダーID</th><th></th></tr></thead><tbody>' +
+      b.teachers.map(t => '<tr class="cal-row"><td><b>' + esc(t.name) + '</b></td><td class="num">' + t.weekly + '</td>' +
+         '<td><input type="text" data-cal="' + esc(t.name) + '" value="' + esc(c.draft[t.name] !== undefined ? c.draft[t.name] : t.calendarId) + '" placeholder="例: xxxx@group.calendar.google.com　または　メールアドレス" autocomplete="off"></td>' +
+        '<td class="nowrap"><button class="btn sm" data-act="cal-save" data-n="' + esc(t.name) + '">ID保存</button> ' +
+        '<button class="btn sm" data-act="cal-preview" data-n="' + esc(t.name) + '"' + (c.running ? ' disabled' : '') + '>プレビュー</button> ' +
+        '<button class="btn sm primary" data-act="cal-sync" data-n="' + esc(t.name) + '"' + (c.running ? ' disabled' : '') + '>同期</button> ' +
+        '<button class="btn sm danger" data-act="cal-clear" data-n="' + esc(t.name) + '"' + (c.running ? ' disabled' : '') + '>登録した予定を削除</button></td></tr>').join('') +
+      '</tbody></table></div>';
+  }
+  h += '<div class="note info"><b>カレンダーIDの調べ方</b><ol style="margin:4px 0 0;padding-left:18px">' +
+    '<li>Googleカレンダーの「設定」→ 対象のカレンダー →「カレンダーの統合」にある「カレンダーID」をコピー（個人のメインカレンダーはメールアドレスがIDです）。</li>' +
+    '<li>このアプリを使うアカウントに、そのカレンダーの「予定の変更」権限を共有しておきます（自分のカレンダーなら不要）。</li></ol></div></div>';
+
+  h += '<div id="cal-results">' + calResultsHtml() + '</div>';
+  return h;
+}
+
+function calResultsHtml() {
+  if (!S.cal.results.length) return '';
+  return '<div class="panel"><h2>実行結果</h2>' + S.cal.results.map(r => {
+    if (r.error) return '<div class="result"><h4><b>' + esc(r.teacher) + '</b><span class="badge bad">失敗</span></h4><p class="note bad" style="margin:6px 0 0">' + esc(r.error) + '</p></div>';
+    const label = r.action === 'preview' ? 'プレビュー（まだ変更していません）' : r.action === 'clear-preview' ? '削除のプレビュー' : r.action === 'clear' ? '削除しました' : '同期しました';
+    return '<div class="result"><h4><b>' + esc(r.teacher) + '</b><span class="badge ' + (r.dryRun ? 'warn' : 'ok') + '">' + label + '</span>' +
+      '<span class="act create">作成 ' + r.created + '</span><span class="act update">更新 ' + r.updated + '</span><span class="act delete">削除 ' + r.deleted + '</span>' +
+      (r.dryRun ? '' : '<span class="muted small">変更なし ' + r.unchanged + '</span>') + '</h4>' +
+      (r.partial ? '<p class="note warn">時間切れのため途中までです。もう一度実行すると続きから処理します。</p>' : '') +
+      (r.skipped && r.skipped.length ? '<p class="note warn">時刻が未設定のため登録できなかった授業: ' + r.skipped.map(s => esc(mdw(s.date) + s.period + '限 ' + s.label)).join('、') + '</p>' : '') +
+      (r.details && r.details.length ? '<ul class="detail-list">' + r.details.slice(0, 120).map(d => '<li><span class="act ' + d.action + '">' + ({ create: '作成', update: '更新', delete: '削除' }[d.action]) + '</span>' + mdw(d.date) + ' ' + esc(d.start) + '–' + esc(d.end) + '　' + esc(d.title) + '</li>').join('') + (r.details.length > 120 ? '<li class="muted">…ほか ' + (r.details.length - 120) + ' 件</li>' : '') + '</ul>' : '') + '</div>';
+  }).join('') + '</div>';
+}
+
+async function runCal(action, name) {
+  const r = rangeOf(S.cal);
+  if (!isIso(r.from) || !isIso(r.to)) return toast('期間を選んでください', 'bad');
+  const fn = { preview: 'api_syncPreview', sync: 'api_syncRun', 'clear-preview': 'api_clearPreview', clear: 'api_clearRun' }[action];
+  const opts = { merge: S.cal.merge };
+  try {
+    const res = action.indexOf('clear') >= 0 ? await api(fn, name, r.from, r.to) : await api(fn, name, r.from, r.to, opts);
+    res.action = action; S.cal.results.unshift(res);
+    return res;
+  } catch (e) {
+    S.cal.results.unshift({ teacher: name, error: e.message, action: action });
+    return null;
+  } finally { S.cal.results = S.cal.results.slice(0, 12); }
+}
+
+async function calAction(action, name) {
+  if (!(await commitDrafts(true))) return;
+  const r = rangeOf(S.cal);
+  if (action === 'cal-clear') {
+    const pv = await runCal('clear-preview', name);
+    S.cal.results.shift();
+    if (!pv) { renderMain(); return; }
+    if (!pv.deleted) { toast(name + ' 先生のカレンダーに、この期間にこのアプリが作った予定はありません'); return; }
+    const yes = await ask('予定を削除しますか？', '<p><b>' + esc(name) + '</b> 先生のカレンダーから、' + mdw(r.from) + '〜' + mdw(r.to) + ' にこのアプリが作成した予定 <b>' + pv.deleted + ' 件</b> を削除します。本人が入れた予定は削除されません。</p>', '削除する', true);
+    if (!yes) return;
+  }
+  S.cal.running = true; renderMain();
+  const res = await runCal({ 'cal-preview': 'preview', 'cal-sync': 'sync', 'cal-clear': 'clear' }[action], name);
+  S.cal.running = false; renderMain();
+  if (res && !res.dryRun) toast(name + ' 先生: 作成 ' + res.created + ' / 更新 ' + res.updated + ' / 削除 ' + res.deleted, 'ok');
+}
+
+async function syncAll() {
+  if (!(await commitDrafts(true))) return;
+  const targets = S.boot.teachers.filter(t => t.calendarId);
+  if (!targets.length) return toast('カレンダーIDが設定された教員がいません', 'bad');
+  const r = rangeOf(S.cal);
+  const yes = await ask('全員を同期しますか？', '<p>' + mdw(r.from) + ' 〜 ' + mdw(r.to) + ' の授業を、次の教員のカレンダーに同期します。</p><p><b>' + targets.map(t => esc(t.name)).join('、') + '</b></p>', '同期する');
+  if (!yes) return;
+  S.cal.running = true; renderMain();
+  for (const t of targets) { await runCal('sync', t.name); renderMain(); }
+  S.cal.running = false; renderMain();
+  toast('同期が完了しました', 'ok');
+}
+
+/** 入力中のカレンダーIDを保存する（変更があったときだけ）。保存できたら true */
+async function commitDrafts(quietName) {
+  const names = Object.keys(S.cal.draft).filter(n => {
+    const t = S.boot.teachers.find(x => x.name === n);
+    return t && S.cal.draft[n].trim() !== t.calendarId;
+  });
+  if (!names.length) { S.cal.draft = {}; return true; }
+  const rows = S.boot.teachers.map(t => ({ name: t.name, calendarId: names.indexOf(t.name) >= 0 ? S.cal.draft[t.name].trim() : t.calendarId, note: t.note }));
+  try {
+    const res = await api('api_saveTable', 'teachers', rows);
+    S.boot = res.boot; S.mst.rows = null; S.cal.draft = {};
+    if (!quietName || quietName === true) toast('カレンダーIDを保存しました', 'ok');
+    return true;
+  } catch (e) { fail(e); return false; }
+}
+
+/* =========================================================== マスタ（表編集） */
+async function loadMaster() {
+  try { S.mst.rows = await api('api_getTable', S.mst.key); S.mst.dirty = false; } catch (e) { fail(e); S.mst.rows = []; }
+  renderMain();
+}
+
+function cellInput(col, v, r) {
+  const a = ' data-r="' + r + '" data-k="' + col.key + '"';
+  v = v == null ? '' : v;
+  switch (col.type) {
+    case 'int': return '<input type="number" min="0"' + a + ' value="' + esc(v) + '">';
+    case 'date': return '<input type="date"' + a + ' value="' + esc(v) + '">';
+    case 'time': return '<input type="time"' + a + ' value="' + esc(v) + '">';
+    case 'weekday': return '<select' + a + '><option value=""></option>' + ['月', '火', '水', '木', '金', '土', '日'].map(x => '<option' + (v === x ? ' selected' : '') + '>' + x + '</option>').join('') + '</select>';
+    case 'daykind': return '<select' + a + '><option value=""></option>' + S.boot.dayKinds.map(x => '<option' + (v === x ? ' selected' : '') + '>' + x + '</option>').join('') + '</select>';
+    case 'op': return '<select' + a + '><option value=""></option><option' + (v === '削除' ? ' selected' : '') + '>削除</option><option' + (v === '追加' ? ' selected' : '') + '>追加</option></select>';
+    case 'ref:teachers': {
+      const names = S.boot.teachers.map(t => t.name); if (v && names.indexOf(v) < 0) names.push(v);
+      return '<select' + a + '><option value=""></option>' + names.map(x => '<option' + (v === x ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>';
+    }
+    case 'ref:courses': {
+      const ids = S.boot.courses.map(c => c.id); if (v && ids.indexOf(v) < 0) ids.push(v);
+      return '<select' + a + '><option value=""></option>' + ids.map(x => '<option' + (v === x ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>';
+    }
+    default: return '<input type="text"' + a + ' value="' + esc(v) + '" autocomplete="off">';
+  }
+}
+
+function viewMasters() {
+  const b = S.boot, m = S.mst, sc = b.schemas[m.key];
+  let h = '<div class="panel"><div class="row center no-print"><div class="seg">' +
+    b.tableOrder.map(k => '<button data-act="mkey" data-v="' + k + '" aria-pressed="' + (m.key === k) + '">' + esc(b.schemas[k].sheet) + '</button>').join('') + '</div>' +
+    '<span class="spacer"></span>' + (b.spreadsheetUrl ? '<a class="btn sm" href="' + esc(b.spreadsheetUrl) + '" target="_blank" rel="noopener">スプレッドシートを開く</a>' : '') + '</div>' +
+    '<p class="hint">' + esc(sc.desc) + '</p>';
+  const issues = b.issues.filter(i => i.table === m.key);
+  if (issues.length) h += '<div class="note ' + (issues.some(i => i.level === 'error') ? 'bad' : 'warn') + '"><ul>' + issues.map(i => '<li>' + (i.row ? esc(sc.sheet) + 'シート ' + i.row + '行目: ' : '') + esc(i.message) + '</li>').join('') + '</ul></div>';
+  if (!m.rows) return h + '<div class="empty">読み込み中…</div></div>';
+  h += '<div class="tablewrap mst" style="margin-top:12px"><table class="t"><thead><tr><th class="rn">#</th>' + sc.cols.map(c => '<th style="min-width:' + Math.max(60, c.width || 80) + 'px">' + esc(c.label) + (c.required ? ' <span class="muted">*</span>' : '') + '</th>').join('') + '<th></th></tr></thead><tbody>' +
+    (m.rows.length ? m.rows.map((row, r) => '<tr><td class="rn">' + (r + 1) + '</td>' + sc.cols.map(c => '<td>' + cellInput(c, row[c.key], r) + '</td>').join('') + '<td><button class="btn sm ghost" data-act="m-del" data-r="' + r + '" title="この行を削除" aria-label="この行を削除">✕</button></td></tr>').join('')
+      : '<tr><td colspan="' + (sc.cols.length + 2) + '" class="empty">行がありません。「行を追加」から入力してください。</td></tr>') +
+    '</tbody></table></div>' +
+    '<div class="row no-print" style="margin-top:12px"><button class="btn" data-act="m-add">＋ 行を追加</button><span class="spacer"></span>' +
+    '<button class="btn" data-act="m-reload">変更を破棄</button><button class="btn primary" data-act="m-save">保存</button></div>' +
+    (m.key === 'changes' ? '<p class="hint">変更の記録を直接編集することもできますが、通常は「変更・交換」タブから登録・取り消しをしてください。</p>' : '');
+  return h + '</div>';
+}
+
+async function saveMaster() {
+  try {
+    const res = await api('api_saveTable', S.mst.key, S.mst.rows);
+    S.boot = res.boot;
+    invalidate();
+    S.mst.rows = await api('api_getTable', S.mst.key); S.mst.dirty = false;
+    toast(S.boot.schemas[S.mst.key].sheet + ' を保存しました（' + res.saved + '行）', 'ok');
+    const first = S.boot.teachers[0];
+    if (!S.tt.who && first) S.tt.who = first.name;
+    renderMain();
+  } catch (e) { fail(e); }
+}
+
+/* =========================================================== 操作の振り分け */
+function go(tab) {
+  S.tab = tab;
+  renderMain();
+  loadTab();
+}
+async function loadTab() {
+  const t = S.tab;
+  if (S.boot.isEmpty && t !== 'masters') return;
+  if (t === 'counts' && !S.counts.data) await loadCounts();
+  else if (t === 'tt' && !S.tt.data) await loadTT();
+  else if (t === 'changes') await loadChanges();
+  else if (t === 'masters' && !S.mst.rows) await loadMaster();
+}
+
+async function exportSheet() {
+  const r = rangeOf(S.counts);
+  const t = S.boot.terms[S.counts.termIdx];
+  try {
+    const res = await api('api_export', r.from, r.to, t ? t.name : r.from + '〜' + r.to);
+    openModal('<h3>シートに出力しました</h3><p>スプレッドシートに「<b>' + esc(res.sheetName) + '</b>」シートを作成しました（同名のシートがあれば置き換えています）。上段が講座ごとの授業日一覧、下段が日付×時限の時間割です。</p><div class="actions"><button class="btn" data-act="modal-no">閉じる</button>' + (res.url ? '<a class="btn primary" href="' + esc(res.url) + '" target="_blank" rel="noopener">シートを開く</a>' : '') + '</div>');
+  } catch (e) { fail(e); }
+}
+
+document.addEventListener('click', async ev => {
+  if (ev.target.id === 'modal') return closeModal();
+  const el = ev.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act, v = el.dataset.v, id = el.dataset.id;
+  switch (act) {
+    case 'modal-no': closeModal(); break;
+    case 'modal-yes': { const r = askResolve; askResolve = null; $('#modal').hidden = true; $('#modal').innerHTML = ''; if (r) r(true); break; }
+    case 'tab': closeModal(); go(v); break;
+    case 'sample': try { S.boot = await api('api_loadSample'); setDefaults(); invalidate(); S.mst.rows = null; toast('サンプルデータを読み込みました', 'ok'); go('counts'); } catch (e) { fail(e); } break;
+    case 'issues': openModal('<h3>データの指摘</h3>' + S.boot.issues.map(i => '<div class="issue"><span class="badge ' + (i.level === 'error' ? 'bad' : 'warn') + '">' + (i.level === 'error' ? 'エラー' : '注意') + '</span> ' + esc(S.boot.schemas[i.table].sheet) + (i.row ? ' ' + i.row + '行目' : '') + '：' + esc(i.message) + '</div>').join('') + '<div class="actions"><button class="btn" data-act="modal-no">閉じる</button><button class="btn primary" data-act="tab" data-v="masters">マスタを開く</button></div>'); break;
+    case 'print': window.print(); break;
+    case 'export': exportSheet(); break;
+    // 授業時数
+    case 'cview': S.counts.view = v; renderMain(); break;
+    case 'toggle': S.counts.open[id] = !S.counts.open[id]; renderMain(); break;
+    // 時間割
+    case 'tmode': S.tt.mode = v; S.tt.who = ''; renderMain(); break;
+    case 'tweek': S.tt.week = v === '0' ? mondayOf(S.boot.today) : addDays(S.tt.week, Number(v)); await loadTT(); break;
+    case 'lesson': openLesson(id); break;
+    case 'cancelled': openCancelled(id); break;
+    case 'start': startChange(el.dataset.k, id); break;
+    // 変更
+    case 'kind': S.chg.form.kind = v; S.chg.pv = null; await loadChanges(); break;
+    case 'reset-form': S.chg.form = newForm(S.chg.form.kind); S.chg.pv = null; await loadChanges(); break;
+    case 'save-change': saveChange(); break;
+    case 'del-change': {
+      const g = (S.chg.list || []).find(x => x.id === id);
+      const yes = await ask('変更を取り消しますか？', '<p><b>' + esc(id) + '</b>' + (g && g.note ? '（' + esc(g.note) + '）' : '') + ' の記録を削除し、時間割を元に戻します。</p>', '取り消す', true);
+      if (!yes) break;
+      try { await api('api_deleteChange', id); toast('変更 ' + id + ' を取り消しました', 'ok'); invalidate(); await loadChanges(); } catch (e) { fail(e); }
+      break;
+    }
+    // カレンダー
+    case 'cal-save': if (await commitDrafts()) renderMain(); break;
+    case 'cal-preview': case 'cal-sync': case 'cal-clear': calAction(act, el.dataset.n); break;
+    case 'sync-all': syncAll(); break;
+    // マスタ
+    case 'mkey': if (S.mst.dirty && !(await ask('未保存の変更があります', '<p>切り替えると入力中の内容は失われます。</p>', '切り替える', true))) break; S.mst.key = v; S.mst.rows = null; renderMain(); await loadMaster(); break;
+    case 'm-add': S.mst.rows.push({}); S.mst.dirty = true; renderMain(); break;
+    case 'm-del': S.mst.rows.splice(Number(el.dataset.r), 1); S.mst.dirty = true; renderMain(); break;
+    case 'm-reload': S.mst.rows = null; renderMain(); await loadMaster(); break;
+    case 'm-save': await saveMaster(); break;
+  }
+});
+
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('#modal').hidden) closeModal(); });
+
+/** 入力欄の変更（再描画が必要なものは change、文字入力は input で状態だけ更新） */
+document.addEventListener('input', ev => {
+  const el = ev.target;
+  if (el.dataset.cal !== undefined) S.cal.draft[el.dataset.cal] = el.value;
+  else if (el.dataset.note) { S.chg.form.note = el.value; clearTimeout(pvTimer); pvTimer = setTimeout(runPreview, 400); }
+  else if (el.dataset.r !== undefined && el.dataset.k) {
+    S.mst.rows[Number(el.dataset.r)][el.dataset.k] = el.value; S.mst.dirty = true;
+    const tr = el.closest('tr'); if (tr) tr.classList.add('dirty');
+  }
+});
+
+document.addEventListener('change', async ev => {
+  const el = ev.target;
+  if (el.dataset.bind) {
+    const f = S.chg.form, path = el.dataset.bind;
+    setPath(f, path, el.value);
+    if (/\.who$/.test(path)) setPath(f, path.replace(/who$/, 'key'), '');
+    if (/^(a|b)\.date$/.test(path)) { setPath(f, path.replace(/date$/, 'key'), ''); await ensureDay(el.value); }
+    $('#chg-form').innerHTML = formHtml();
+    schedulePreview();
+    return;
+  }
+  const ctl = el.dataset.ctl;
+  if (!ctl) return;
+  switch (ctl) {
+    case 'c-term': S.counts.termIdx = el.value; S.counts.data = null; await loadCounts(); break;
+    case 'c-from': S.counts.from = el.value; S.counts.data = null; await loadCounts(); break;
+    case 'c-to': S.counts.to = el.value; S.counts.data = null; await loadCounts(); break;
+    case 'c-teacher': S.counts.filter.teacher = el.value; renderMain(); break;
+    case 'c-subject': S.counts.filter.subject = el.value; renderMain(); break;
+    case 't-who': S.tt.who = el.value; renderMain(); break;
+    case 't-date': if (isIso(el.value)) { S.tt.week = mondayOf(el.value); await loadTT(); } break;
+    case 'k-term': S.cal.termIdx = el.value; renderMain(); break;
+    case 'k-from': S.cal.from = el.value; break;
+    case 'k-to': S.cal.to = el.value; break;
+    case 'k-merge': S.cal.merge = el.checked; break;
+  }
+});
+
+/* =========================================================== 起動 */
+async function init() {
+  try {
+    S.boot = await api('api_bootstrap');
+  } catch (e) {
+    $('#main').innerHTML = '<div class="panel"><h2>起動できませんでした</h2><p class="note bad">' + esc(e.message) + '</p><p class="hint">スプレッドシートの編集権限があるアカウントで開いているか、初回の権限承認が済んでいるかを確認してください。</p></div>';
+    return;
+  }
+  setDefaults();
+  const hash = (location.hash || '').replace('#', '');
+  if (TABS.some(t => t[0] === hash)) S.tab = hash;
+  renderMain();
+  loadTab();
+}
+init();
+})();
+</script>
