@@ -6,11 +6,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { isDeepStrictEqual } = require('node:util');
-const { newEnv, run, tablesOf, loadCsv } = require('./helpers.js');
+const { newEnv, run, tablesOf, loadCsv, K } = require('./helpers.js');
 
 const YEAR = 2026;
 // CSV の「選」（現代文探究の選択クラス）は、学年が読み取れるよう「3選」として登録している
 const CLASS_NAME = { 選: '3選' };
+const NO_CLASS_IN_CSV = ['総探', 'LHR'];
 const iso = (md) => { const [m, d] = md.split('/').map(Number); return `${YEAR}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; };
 
 // 上段の列 → 講座ID
@@ -54,7 +55,7 @@ for (const t of TERMS) {
     for (const l of tt.lessons) {
       const key = `${l.date}|${l.period}`;
       const a = actual[key] || (actual[key] = { cls: {}, tch: {} });
-      if (l.class) a.cls[l.class] = l.abbr;
+      if (l.class && !NO_CLASS_IN_CSV.includes(l.abbr)) a.cls[l.class] = l.abbr;   // 総探・LHR は CSV にクラス列の記載がない
       if (l.teacher) a.tch[l.teacher] = l.label;
     }
     const diffs = [];
@@ -80,7 +81,7 @@ for (const t of TERMS) {
         const m = /^(\d+\/\d+)\((.)\)(.+)$/.exec(s);
         return { iso: iso(m[1]), wd: m[2], abbr: m[3] };
       });
-      const actual = byId[id].entries.map(e => ({ iso: e.date, wd: e.text.slice(-2, -1), abbr: e.abbr }));
+      const actual = byId[K(id)].entries.map(e => ({ iso: e.date, wd: e.text.slice(-2, -1), abbr: e.abbr }));
       if (JSON.stringify(expectedDates) !== JSON.stringify(actual)) diffs.push({ id, expected: expectedDates.map(x => x.iso), actual: actual.map(x => x.iso) });
     }
     assert.deepEqual(diffs, []);
@@ -92,13 +93,13 @@ test('第2期: 変更（交換）が授業時数に現れる（回数表の件�
   const by = (code, mutate) => Object.fromEntries(run(tables, code, mutate).courses.map(x => [x.courseId, x]));
   const range = "courseEntries_(ctx, '2026-05-25', '2026-07-02')";
   const act = by(range), base = by(range, 'T.changes = []');
-  const delta = id => act[id].count - base[id].count;
+  const delta = key => act[key].count - base[key].count;
   // 6/3 の 3-3論 は 3-4 に譲り、6/4 の 3-4論 は他教科へ → 3-3: -1, 3-4: 0, 3-1: 0（6/4→6/2で移動）
-  assert.equal(delta('3-3論'), -1);
-  assert.equal(delta('3-4論'), 0);
-  assert.equal(delta('3-1論'), 0);
+  assert.equal(delta(K('3-3論')), -1);
+  assert.equal(delta(K('3-4論')), 0);
+  assert.equal(delta(K('3-1論')), 0);
   // 1-3: 古→漢 に1回振り替え（担当は守安）
-  assert.equal(delta('1-3古'), -1);
-  assert.equal(delta('1-3漢'), 1);
-  assert.deepEqual(act['1-3漢'].teachers, { 野元: 5, 守安: 1 });
+  assert.equal(delta(K('1-3古')), -1);
+  assert.equal(delta(K('1-3漢')), 1);
+  assert.deepEqual(act[K('1-3漢')].teachers, { 野元: 5, 守安: 1 });
 });

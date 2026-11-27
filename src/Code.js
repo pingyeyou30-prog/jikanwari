@@ -39,7 +39,7 @@ const SCHEMAS = {
   },
   courses: {
     sheet: '講座',
-    desc: 'クラス × 科目（区分）の単位。授業時数（回数表）はこの単位で数えます。クラス欄は先頭を半角の 1〜3（学年）にします（例: 1 / 2-3 / 3sv）。学年ごと・科目ごとに自動で色分けされます。',
+    desc: 'クラス × 科目（区分）の単位。授業時数（回数表）はこの単位で数えます。講座IDは重複してもよく（総探・LHR など）、「講座ID・クラス・担当教員」の組み合わせが同じ行があるとエラーになります。クラス欄は先頭を半角の 1〜3（学年）にします（例: 1 / 2-3 / 3sv）。学年ごと・科目ごとに自動で色分けされます。',
     cols: [
       { key: 'id', label: '講座ID', type: 'text', required: true, width: 100 },
       { key: 'class', label: 'クラス', type: 'text', width: 80 },
@@ -52,11 +52,11 @@ const SCHEMAS = {
   },
   base: {
     sheet: '基本時間割',
-    desc: '毎週くり返す時間割。1行 = 週1コマ。有効開始/有効終了を入れると学期ごとに切り替えられます。',
+    desc: '毎週くり返す時間割。1行 = 週1コマ。「講座」は 講座ID／クラス／担当教員 の形（例: 総探／2-3／守安）で、講座の表から選びます。有効開始/有効終了を入れると学期ごとに切り替えられます。',
     cols: [
       { key: 'weekday', label: '曜日', type: 'weekday', required: true, width: 60 },
       { key: 'period', label: '時限', type: 'int', required: true, width: 60 },
-      { key: 'courseId', label: '講座ID', type: 'ref:courses', required: true, width: 110 },
+      { key: 'courseId', label: '講座', type: 'ref:courses', required: true, width: 200 },
       { key: 'from', label: '有効開始', type: 'date', width: 110 },
       { key: 'to', label: '有効終了', type: 'date', width: 110 }
     ]
@@ -98,7 +98,7 @@ const SCHEMAS = {
       { key: 'date', label: '日付', type: 'date', required: true, width: 110 },
       { key: 'period', label: '時限', type: 'int', required: true, width: 60 },
       { key: 'op', label: '操作', type: 'op', required: true, width: 70 },
-      { key: 'courseId', label: '講座ID', type: 'ref:courses', required: true, width: 110 },
+      { key: 'courseId', label: '講座', type: 'ref:courses', required: true, width: 200 },
       { key: 'teacher', label: '担当教員', type: 'ref:teachers', width: 100 },
       { key: 'note', label: '備考', type: 'text', width: 260 },
       { key: 'at', label: '登録日時', type: 'text', width: 140 }
@@ -116,6 +116,9 @@ function classError_(cls) {
   if (!c || /^[1-3]/.test(c)) return '';
   return 'クラス「' + c + '」の学年が読み取れません。先頭を半角の数字 1〜3 にしてください（例: 1 / 2-3 / 3sv）';
 }
+
+/** 講座の識別キー「講座ID／クラス／担当教員」。基本時間割・変更は講座をこの形で指す */
+function courseKey_(id, cls, teacher) { return [id, cls, teacher].map(v => String(v == null ? '' : v).trim()).join('／'); }
 
 function pad2_(n) { return (n < 10 ? '0' : '') + n; }
 function isoToDays_(iso) { const p = iso.split('-'); return Math.round(Date.UTC(+p[0], +p[1] - 1, +p[2]) / 86400000); }
@@ -286,9 +289,6 @@ function addValidations_(sh, def) {
     } else if (c.type === 'ref:teachers') {
       const t = ss.getSheetByName(SCHEMAS.teachers.sheet);
       if (t) rule = SpreadsheetApp.newDataValidation().requireValueInRange(t.getRange('A2:A'), true).setAllowInvalid(true).build();
-    } else if (c.type === 'ref:courses') {
-      const t = ss.getSheetByName(SCHEMAS.courses.sheet);
-      if (t) rule = SpreadsheetApp.newDataValidation().requireValueInRange(t.getRange('A2:A'), true).setAllowInvalid(true).build();
     }
     if (rule) sh.getRange(2, i + 1, rows, 1).setDataValidation(rule);
   });
@@ -358,7 +358,7 @@ function readTable_(key) {
 function sanitizeRows_(key, rows) {
   const def = SCHEMAS[key];
   if (!Array.isArray(rows)) throw new Error('行データが不正です');
-  const out = [];
+  const out = [], rowNos = [];
   rows.forEach((r, i) => {
     const o = {};
     let empty = true;
@@ -379,8 +379,17 @@ function sanitizeRows_(key, rows) {
       if (key === 'courses' && c.key === 'class' && classError_(o[c.key])) throw new Error((i + 1) + '行目: ' + classError_(o[c.key]));
       if (c.type === 'op' && (o[c.key] !== OP_LABELS.cancel && o[c.key] !== OP_LABELS.add)) throw new Error((i + 1) + '行目: 「' + c.label + '」は 削除 / 追加 のいずれかです');
     });
-    out.push(o);
+    out.push(o); rowNos.push(i + 1);
   });
+  if (key === 'courses') {
+    const seen = {};
+    out.forEach((o, i) => {
+      ['id', 'class', 'teacher'].forEach(k => { if (String(o[k]).indexOf('／') >= 0) throw new Error(rowNos[i] + '行目: 「／」は使えません（' + o[k] + '）'); });
+      const k = courseKey_(o.id, o.class, o.teacher);
+      if (seen[k]) throw new Error(rowNos[i] + '行目: 講座ID・クラス・担当教員の組み合わせ「' + k + '」が重複しています');
+      seen[k] = true;
+    });
+  }
   if (key === 'terms') {
     const seen = {};
     out.forEach(o => {
@@ -582,8 +591,11 @@ function sampleTables_() {
   const teachers = ['野元', '守安', '平野', '北川'].map(n => ({ name: n, calendarId: '', note: '', color: '' }));
 
   const courses = [];
-  const add = (id, cls, subject, part, abbr, teacher, eventName) =>
+  const ref = {};   // 下の時間割で使う短い名前 → 講座の識別キー（講座ID／クラス／担当教員）
+  const add = (id, cls, subject, part, abbr, teacher, eventName, token) => {
     courses.push({ id: id, class: cls, subject: subject, part: part, abbr: abbr, teacher: teacher, eventName: eventName });
+    ref[token || id] = courseKey_(id, cls, teacher);
+  };
   ['1-1', '1-2', '1-3', '1-4'].forEach(c => add(c + '現', c, '現代の国語', '', '現', '野元', c + '現'));
   ['1-1', '1-2', '1-3', '1-4'].forEach(c => add(c + '古', c, '言語文化', '古', '古', '守安', c + '言'));
   ['1-1', '1-2', '1-3', '1-4'].forEach(c => add(c + '漢', c, '言語文化', '漢', '漢', '野元', c + '言'));
@@ -594,9 +606,10 @@ function sampleTables_() {
   add('3選現探', '3選', '現代文探究', '', '現探', '北川', '現探');
   add('3sv古全', '3sv', '古典探究', '全', '古全', '平野', '3sv全');
   add('3sv古文', '3sv', '古典探究', '文', '古文', '野元', '古文');
-  add('総探(守安)', '', '総合的な探究の時間', '', '総探', '守安', '総探');
-  add('総探(平野)', '', '総合的な探究の時間', '', '総探', '平野', '総探');
-  add('LHR(守安)', '', 'ロングホームルーム', '', 'LHR', '守安', 'LHR');
+  // 総探・LHR のように、同じ講座IDが複数のクラス・担当者にまたがるものは「組み合わせ」で区別する
+  add('総探', '2-3', '総合的な探究の時間', '', '総探', '守安', '総探', '総探(守安)');
+  add('総探', '3年', '総合的な探究の時間', '', '総探', '平野', '総探', '総探(平野)');
+  add('LHR', '2-3', 'ロングホームルーム', '', 'LHR', '守安', 'LHR', 'LHR(守安)');
 
   // 曜日 → 時限 → 講座ID
   const week = {
@@ -609,7 +622,7 @@ function sampleTables_() {
   const base = [];
   Object.keys(week).forEach(wd => {
     Object.keys(week[wd]).forEach(p => {
-      week[wd][p].forEach(id => base.push({ weekday: wd, period: Number(p), courseId: id, from: '', to: '' }));
+      week[wd][p].forEach(id => base.push({ weekday: wd, period: Number(p), courseId: ref[id], from: '', to: '' }));
     });
   });
 
@@ -633,7 +646,7 @@ function sampleTables_() {
 
   const changes = [];
   const op = (id, date, period, kind, courseId, teacher, note) =>
-    changes.push({ id: id, date: date, period: period, op: kind, courseId: courseId, teacher: teacher || '', note: note || '', at: 'サンプル' });
+    changes.push({ id: id, date: date, period: period, op: kind, courseId: ref[courseId], teacher: teacher || '', note: note || '', at: 'サンプル' });
   op('C-0001', '2026-05-07', 3, '削除', '3-4論', '', '前川先生 実用英語3-4');
   op('C-0001', '2026-05-07', 3, '追加', '3-3論', '', '前川先生 実用英語3-4');
   op('C-0002', '2026-06-02', 4, '削除', '1-3古', '', '1-3 古→漢（守安が担当）');

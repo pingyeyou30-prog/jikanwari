@@ -57,4 +57,12 @@ function parseCsv(text) {
 }
 const loadCsv = name => parseCsv(fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8'));
 
-module.exports = { newEnv, run, evalEngine, tablesOf, parseCsv, loadCsv };
+/** サンプルの講座IDから、講座の識別キー（講座ID／クラス／担当教員）を引く。ID が複数あるときは cls で絞る */
+const SAMPLE_COURSES = tablesOf(newEnv()).courses;
+function K(id, cls) {
+  const hit = SAMPLE_COURSES.filter(c => c.id === id && (cls === undefined || c.class === cls));
+  if (hit.length !== 1) throw new Error('講座 ' + id + ' が' + hit.length + '件あります');
+  return hit[0].id + '／' + hit[0].class + '／' + hit[0].teacher;
+}
+
+module.exports = { newEnv, run, evalEngine, tablesOf, parseCsv, loadCsv, K };

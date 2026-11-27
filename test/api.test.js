@@ -57,6 +57,27 @@ test('講座のクラス欄: 先頭が半角の 1〜3 でないと「学年が�
   assert.ok(env.ss.getSheetByName('講座'));
 });
 
+test('講座ID・クラス・担当教員の組が重複したらエラー。講座IDだけが同じなら登録できる', () => {
+  const env = newEnv({ sample: false });
+  const c = (id, cls, teacher) => ({ id, class: cls, teacher, subject: '総合的な探究の時間', abbr: '総探' });
+  // ご指定の例: 総探／2-3／守安、総探／3年／平野、LHR／2-3／守安
+  env.call('api_saveTable', 'courses', [c('総探', '2-3', '守安'), c('総探', '3年', '平野'), c('LHR', '2-3', '守安'), c('総探', '2-3', '平野')]);
+  assert.equal(env.call('api_load').tables.courses.length, 4);
+  assert.throws(() => env.call('api_saveTable', 'courses', [c('総探', '2-3', '守安'), c('総探', '3年', '平野'), c('総探', '2-3', '守安')]),
+    /3行目: 講座ID・クラス・担当教員の組み合わせ「総探／2-3／守安」が重複しています/);
+  assert.throws(() => env.call('api_saveTable', 'courses', [c('総探', '2-3', '守安'), c('総探', '2-3', '守安')]), /重複/);
+  assert.throws(() => env.call('api_saveTable', 'courses', [c('総探', '2-3／x', '守安')]), /「／」は使えません/);
+  assert.equal(env.call('api_load').tables.courses.length, 4);   // 拒否されたときは保存済みのデータが壊れない
+});
+
+test('サンプルの基本時間割・変更は「講座ID／クラス／担当教員」で講座を指す', () => {
+  const t = tablesOf(newEnv());
+  const keys = new Set(t.courses.map(c => c.id + '／' + c.class + '／' + c.teacher));
+  assert.equal(keys.size, t.courses.length);
+  assert.ok(t.base.every(b => keys.has(b.courseId)) && t.changes.every(x => keys.has(x.courseId)));
+  assert.ok(t.base.some(b => b.courseId === '総探／3年／平野'));
+});
+
 test('教員の色: 保存・再読込できる（空欄は自動）', () => {
   const env = newEnv();
   const t = env.call('api_load').tables.teachers;
