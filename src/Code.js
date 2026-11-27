@@ -25,6 +25,7 @@ const MAX_RANGE_DAYS = 400;
 /**
  * 各シートの定義。列の順序を入れ替えても、見出し（label）で列を探すので動作します。
  *   type: text | int | date | time | weekday | daykind | op | color | ref:<table>
+ *   aliases: 以前のバージョンで使っていた見出し。作り直さなくても、古いシートをそのまま読めるようにする
  */
 const SCHEMAS = {
   teachers: {
@@ -56,7 +57,7 @@ const SCHEMAS = {
     cols: [
       { key: 'weekday', label: '曜日', type: 'weekday', required: true, width: 60 },
       { key: 'period', label: '時限', type: 'int', required: true, width: 60 },
-      { key: 'courseId', label: '講座', type: 'ref:courses', required: true, width: 200 },
+      { key: 'courseId', label: '講座', aliases: ['講座ID'], type: 'ref:courses', required: true, width: 200 },
       { key: 'from', label: '有効開始', type: 'date', width: 110 },
       { key: 'to', label: '有効終了', type: 'date', width: 110 }
     ]
@@ -65,9 +66,9 @@ const SCHEMAS = {
     sheet: '期間',
     desc: '授業時数を数える単位（考査から考査までなど）を 1〜9 の番号で管理します。画面の「期間・日程」カレンダーで設定できます。',
     cols: [
-      { key: 'no', label: '期間', type: 'int', required: true, width: 60 },
-      { key: 'from', label: '初日', type: 'date', width: 110 },
-      { key: 'to', label: '最終日', type: 'date', width: 110 }
+      { key: 'no', label: '期間', aliases: ['期間名'], type: 'int', required: true, width: 60 },
+      { key: 'from', label: '初日', aliases: ['開始日'], type: 'date', width: 110 },
+      { key: 'to', label: '最終日', aliases: ['終了日'], type: 'date', width: 110 }
     ]
   },
   days: {
@@ -107,7 +108,7 @@ const SCHEMAS = {
       { key: 'date', label: '日付', type: 'date', required: true, width: 110 },
       { key: 'period', label: '時限', type: 'int', required: true, width: 60 },
       { key: 'op', label: '操作', type: 'op', required: true, width: 70 },
-      { key: 'courseId', label: '講座', type: 'ref:courses', required: true, width: 200 },
+      { key: 'courseId', label: '講座', aliases: ['講座ID'], type: 'ref:courses', required: true, width: 200 },
       { key: 'teacher', label: '担当教員', type: 'ref:teachers', width: 100 },
       { key: 'note', label: '備考', type: 'text', width: 260 },
       { key: 'at', label: '登録日時', type: 'text', width: 140 }
@@ -230,7 +231,7 @@ function cellToTime_(v) {
 function cellToInt_(v) {
   if (v === '' || v == null) return '';
   if (typeof v === 'number') return Math.round(v);
-  const s = String(v).trim().replace(/[限時]$/, '');
+  const s = String(v).trim().replace(/^第(?=\d)/, '').replace(/[限時期]$/, '');   // 「3限」「第1期」も数字として読む
   return /^-?\d+$/.test(s) ? Number(s) : s;
 }
 
@@ -327,6 +328,10 @@ function headerIndex_(sh, def) {
   while (next > 0 && head[next - 1] === '') next--;
   return def.cols.map((c, i) => {
     let at = head.indexOf(c.label);
+    if (at < 0 && c.aliases) {                                   // 古い見出し → 同じ列として使い、見出しを新しい名前に直す
+      const j = c.aliases.map(a => head.indexOf(a)).find(x => x >= 0);
+      if (j !== undefined) { at = j; sh.getRange(1, at + 1).setNumberFormat('@').setValue(c.label); }
+    }
     if (at < 0) {
       if (head[i] === '' || head[i] == null) at = i;           // 空いていれば既定の位置
       else { at = next++; }
@@ -340,7 +345,8 @@ function headerIndex_(sh, def) {
 function headerPositions_(head, def) {
   const h = head.map(v => String(v == null ? '' : v).trim());
   return def.cols.map((c, i) => {
-    const at = h.indexOf(c.label);
+    let at = h.indexOf(c.label);
+    if (at < 0 && c.aliases) { const j = c.aliases.map(a => h.indexOf(a)).find(x => x >= 0); if (j !== undefined) at = j; }
     if (at >= 0) return at;
     return (h[i] === '' || h[i] === undefined) ? i : -1;   // 見出しが無ければ既定の位置とみなす
   });

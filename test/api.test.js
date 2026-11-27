@@ -238,3 +238,28 @@ test('メニュー関数が例外なく動く', () => {
   assert.ok(env.uiLog.length >= 4);
   assert.equal(env.call('api_load').tables.courses.length, 28);
 });
+
+test('以前のバージョンで作ったシート（旧見出し「講座ID」「期間名」など）もそのまま読め、保存できる', () => {
+  // 「1行目: 「講座」は必須です」で保存に失敗した不具合の再発防止:
+  // 基本時間割・変更の列名を「講座ID」→「講座」に変えたため、旧見出しの列が読めず講座が空になっていた
+  const env = newEnv({ sample: false });
+  env.call('api_load');                         // シートを作る
+  const set = (name, rows) => { env.ss.getSheetByName(name).data = rows; };
+  set('基本時間割', [['曜日', '時限', '講座ID', '有効開始', '有効終了'], ['月', 1, '2-2論', '', '']]);
+  set('変更', [['変更ID', '日付', '時限', '操作', '講座ID', '担当教員', '備考', '登録日時'], ['C-0001', '2026-05-07', 3, '削除', '3-4論', '', 'x', '']]);
+  set('期間', [['期間名', '開始日', '終了日'], ['第1期', '2026-04-14', '2026-05-15'], ['第2期', '2026-05-25', '2026-07-02']]);
+  const t = env.call('api_load').tables;
+  assert.deepEqual(t.base, [{ weekday: '月', period: 1, courseId: '2-2論', from: '', to: '' }]);
+  assert.equal(t.changes[0].courseId, '3-4論');
+  assert.deepEqual(t.terms, [{ no: 1, from: '2026-04-14', to: '2026-05-15' }, { no: 2, from: '2026-05-25', to: '2026-07-02' }]);   // 「第1期」→ 1
+
+  // 保存でき、見出しは新しい名前に直る（列が増えたり、データが消えたりしない）
+  env.call('api_saveTable', 'changes', t.changes.concat([{ id: 'C-0002', date: '2026-05-08', period: 2, op: '追加', courseId: '3-4論', note: '', at: '' }]));
+  env.call('api_saveTable', 'terms', t.terms);
+  const sh = env.ss.getSheetByName('変更');
+  assert.equal(sh.getRange(1, 5).getValues()[0][0], '講座');
+  assert.equal(sh.getLastColumn(), 8);
+  assert.deepEqual(env.call('api_load').tables.changes.map(r => r.courseId), ['3-4論', '3-4論']);
+  assert.equal(env.ss.getSheetByName('期間').getRange(1, 1, 1, 3).getValues()[0].join(), '期間,初日,最終日');
+  assert.equal(env.ss.getSheetByName('期間').getLastColumn(), 3);
+});
