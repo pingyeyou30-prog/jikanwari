@@ -26,6 +26,7 @@ const MAX_RANGE_DAYS = 400;
  * 各シートの定義。列の順序を入れ替えても、見出し（label）で列を探すので動作します。
  *   type: text | int | date | time | weekday | daykind | op | color | ref:<table>
  *   aliases: 以前のバージョンで使っていた見出し。作り直さなくても、古いシートをそのまま読めるようにする
+ *   auto: 値は他の欄から自動で作られる（講座ID = クラス + 略称）。入力された値は使わない
  */
 const SCHEMAS = {
   teachers: {
@@ -40,9 +41,9 @@ const SCHEMAS = {
   },
   courses: {
     sheet: '講座',
-    desc: 'クラス × 科目（区分）の単位。授業時数（回数表）はこの単位で数えます。講座IDは重複してもよく（総探・LHR など）、「講座ID・クラス・担当教員」の組み合わせが同じ行があるとエラーになります。クラス欄は先頭を半角の 1〜3（学年）にします（例: 1 / 2-3 / 3sv）。学年ごと・科目ごとに自動で色分けされます。',
+    desc: 'クラス × 科目（区分）の単位。授業時数（回数表）はこの単位で数えます。講座IDは「クラス＋略称」から自動で作られます（例: 2-3 ＋ 総探 → 2-3総探）。同じクラス・略称でも担当教員が違えば別の講座です（総探・LHR など）。クラス・略称・担当教員の組み合わせが同じ行があるとエラーになります。クラス欄は先頭を半角の 1〜3（学年）にします（例: 1 / 2-3 / 3sv）。学年ごと・科目ごとに自動で色分けされます。',
     cols: [
-      { key: 'id', label: '講座ID', type: 'text', required: true, width: 100 },
+      { key: 'id', label: '講座ID', type: 'text', auto: true, width: 100 },
       { key: 'class', label: 'クラス', type: 'text', width: 80 },
       { key: 'subject', label: '科目', type: 'text', required: true, width: 130 },
       { key: 'part', label: '区分', type: 'text', width: 70 },
@@ -116,6 +117,12 @@ const SCHEMAS = {
   }
 };
 
+/** 講座シートの右端に置く補助列（講座の識別キー）。基本時間割・変更の「講座」プルダウンの候補になる */
+const COURSE_REF_HEADER = '参照名';
+const COURSE_REF_ROWS = 300;
+/** シートの作りに変更があったら上げる。上がっていれば、起動時に1回だけ入力規則などを作り直す */
+const SHEET_SCHEMA_VERSION = '2';
+
 const TABLE_ORDER = ['teachers', 'courses', 'base', 'terms', 'days', 'periods', 'colors', 'changes'];
 
 /* ================================================================== 小さな共通関数 */
@@ -128,6 +135,9 @@ function classError_(cls) {
 }
 
 /** 講座の識別キー「講座ID／クラス／担当教員」。基本時間割・変更は講座をこの形で指す */
+/** 講座ID = クラス + 略称（例: 2-3 + 総探 → 2-3総探） */
+function courseIdOf_(cls, abbr) { return String(cls == null ? '' : cls).trim() + String(abbr == null ? '' : abbr).trim(); }
+
 function courseKey_(id, cls, teacher) { return [id, cls, teacher].map(v => String(v == null ? '' : v).trim()).join('／'); }
 
 function pad2_(n) { return (n < 10 ? '0' : '') + n; }
@@ -284,26 +294,70 @@ function ensureSheet_(key) {
   return sh;
 }
 
+function colLetter_(n) {   // 1 → A
+  let s = '';
+  for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s;
+  return s;
+}
+
+/**
+ * 講座シートの右端に「参照名」の列（講座ID／クラス／担当教員）を数式で作る。
+ * 基本時間割・変更の「講座」プルダウンの候補にするため。戻り値: その列の A1 範囲（なければ null）
+ */
+function ensureCourseRefColumn_() {
+  const sh = getSS_().getSheetByName(SCHEMAS.courses.sheet);
+  if (!sh) return null;
+  const def = SCHEMAS.courses;
+  const head = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), def.cols.length + 1)).getValues()[0].map(v => String(v == null ? '' : v).trim());
+  const pos = headerPositions_(head, def);
+  const at = k => pos[def.cols.findIndex(c => c.key === k)];
+  if (at('class') < 0 || at('abbr') < 0 || at('teacher') < 0) return null;
+  let col = head.indexOf(COURSE_REF_HEADER);
+  if (col < 0) {
+    col = head.length;
+    while (col > 0 && head[col - 1] === '') col--;
+    sh.getRange(1, col + 1).setNumberFormat('@').setValue(COURSE_REF_HEADER).setFontWeight('bold').setBackground('#eceff4');
+  }
+  const C = colLetter_(at('class') + 1), A = colLetter_(at('abbr') + 1), T = colLetter_(at('teacher') + 1), n = COURSE_REF_ROWS;
+  sh.getRange(2, col + 1).setFormula('=ARRAYFORMULA(IF(' + C + '2:' + C + n + '&' + A + '2:' + A + n + '="","",' + C + '2:' + C + n + '&' + A + '2:' + A + n + '&"／"&' + C + '2:' + C + n + '&"／"&' + T + '2:' + T + n + '))');
+  const L = colLetter_(col + 1);
+  return L + '2:' + L + (n + 1);
+}
+
 function addValidations_(sh, def) {
   const ss = getSS_();
+  // 入力規則は、見出しから探した実際の列位置に付ける（列を並べ替えたシートでも正しい列に付く）
+  const head = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), def.cols.length)).getValues()[0];
+  const pos = headerPositions_(head, def);
+  const rows = Math.max(sh.getMaxRows() - 1, 1);
+  let courseRange = null;
   def.cols.forEach((c, i) => {
+    if (pos[i] < 0) return;
     let rule = null;
-    const rows = Math.max(sh.getMaxRows() - 1, 1);
     if (c.type === 'weekday') rule = SpreadsheetApp.newDataValidation().requireValueInList(['月', '火', '水', '木', '金', '土', '日'], true).setAllowInvalid(false).build();
     else if (c.type === 'daykind') rule = SpreadsheetApp.newDataValidation().requireValueInList(DAY_KINDS, true).setAllowInvalid(false).build();
     else if (c.type === 'op') rule = SpreadsheetApp.newDataValidation().requireValueInList(['削除', '追加'], true).setAllowInvalid(false).build();
-    else if (def.sheet === SCHEMAS.courses.sheet && c.key === 'class' && i < 26) {
-      const L = String.fromCharCode(65 + i);
+    else if (def.sheet === SCHEMAS.courses.sheet && c.key === 'class' && pos[i] < 26) {
+      const L = colLetter_(pos[i] + 1);
       rule = SpreadsheetApp.newDataValidation().requireFormulaSatisfied('=OR(' + L + '2="",REGEXMATCH(TO_TEXT(' + L + '2),"^[1-3]"))')
         .setAllowInvalid(false).setHelpText('学年が読み取れません。先頭を半角の 1〜3 にしてください（例: 1 / 2-3 / 3sv）').build();
     } else if (c.type === 'ref:teachers') {
       const t = ss.getSheetByName(SCHEMAS.teachers.sheet);
       if (t) rule = SpreadsheetApp.newDataValidation().requireValueInRange(t.getRange('A2:A'), true).setAllowInvalid(true).build();
+    } else if (c.type === 'ref:courses') {
+      // 講座の識別キー（講座ID／クラス／担当教員）の一覧。古いバージョンの「講座IDだけのリスト」はここで置き換わる
+      if (courseRange === null) courseRange = ensureCourseRefColumn_() || '';
+      const t = ss.getSheetByName(SCHEMAS.courses.sheet);
+      if (t && courseRange) rule = SpreadsheetApp.newDataValidation().requireValueInRange(t.getRange(courseRange), true).setAllowInvalid(true).build();
     }
-    if (rule) sh.getRange(2, i + 1, rows, 1).setDataValidation(rule);
+    if (rule) sh.getRange(2, pos[i] + 1, rows, 1).setDataValidation(rule);
   });
 }
 
+/**
+ * 必要なシートを作る。新しく作ったとき、またはシートの作りが新しくなったとき（SHEET_SCHEMA_VERSION）は、
+ * 参照名の列・入力規則を作り直す（以前のバージョンのシートに残った古い入力規則の不整合表示もこれで直る）。
+ */
 function ensureAllSheets_() {
   const ss = getSS_();
   const existing = {};
@@ -312,12 +366,16 @@ function ensureAllSheets_() {
   TABLE_ORDER.forEach(k => {
     if (!existing[SCHEMAS[k].sheet]) { created = true; ensureSheet_(k); }
   });
-  if (!created) return;
-  // 参照先のシートができた後で、入力規則を付け直す（新しくシートを作ったときだけ）
+  const props = PropertiesService.getScriptProperties();
+  let ver = null;
+  try { ver = props.getProperty('SHEET_SCHEMA'); } catch (e) { ver = null; }
+  if (!created && ver === SHEET_SCHEMA_VERSION) return;
+  try { ensureCourseRefColumn_(); } catch (e) { /* 数式を置けなくても続行 */ }
   TABLE_ORDER.forEach(k => {
     const sh = ss.getSheetByName(SCHEMAS[k].sheet);
-    if (sh) { try { addValidations_(sh, SCHEMAS[k]); } catch (e) { /* ignore */ } }
+    if (sh) { try { addValidations_(sh, SCHEMAS[k]); } catch (e) { /* 入力規則は付けられなくても続行 */ } }
   });
+  try { props.setProperty('SHEET_SCHEMA', SHEET_SCHEMA_VERSION); } catch (e) { /* 保存できなくても、次回また行うだけ */ }
 }
 
 /** 見出し行から列の位置を調べる。見つからない見出しは右端に追加する。 */
@@ -392,6 +450,7 @@ function sanitizeRowsRaw_(key, rows) {
       if (v !== '' && v != null) empty = false;
     });
     if (empty) return;
+    if (key === 'courses') o.id = courseIdOf_(o.class, o.abbr);   // 講座ID = クラス + 略称（入力された値は使わない）
     def.cols.forEach(c => {
       if (c.required && (o[c.key] === '' || o[c.key] == null)) throw new Error((i + 1) + '行目: 「' + c.label + '」は必須です（この行: ' + rowPreview_(def, o) + '）');
       if (c.type === 'date' && o[c.key] !== '' && !isIso_(o[c.key])) throw new Error((i + 1) + '行目: 「' + c.label + '」の日付が正しくありません（' + o[c.key] + '）');
@@ -421,7 +480,7 @@ function sanitizeRowsRaw_(key, rows) {
     out.forEach((o, i) => {
       ['id', 'class', 'teacher'].forEach(k => { if (String(o[k]).indexOf('／') >= 0) throw new Error(rowNos[i] + '行目: 「／」は使えません（' + o[k] + '）'); });
       const k = courseKey_(o.id, o.class, o.teacher);
-      if (seen[k]) throw new Error(rowNos[i] + '行目: 講座ID・クラス・担当教員の組み合わせ「' + k + '」が重複しています');
+      if (seen[k]) throw new Error(rowNos[i] + '行目: クラス・略称・担当教員の組み合わせ「' + k + '」が重複しています（講座ID／クラス／担当教員）');
       seen[k] = true;
     });
   }
@@ -660,9 +719,10 @@ function sampleTables_() {
 
   const courses = [];
   const ref = {};   // 下の時間割で使う短い名前 → 講座の識別キー（講座ID／クラス／担当教員）
-  const add = (id, cls, subject, part, abbr, teacher, eventName, token) => {
+  const add = (token, cls, subject, part, abbr, teacher, eventName, alias) => {
+    const id = courseIdOf_(cls, abbr);   // 講座ID = クラス + 略称
     courses.push({ id: id, class: cls, subject: subject, part: part, abbr: abbr, teacher: teacher, eventName: eventName });
-    ref[token || id] = courseKey_(id, cls, teacher);
+    ref[alias || token] = courseKey_(id, cls, teacher);
   };
   ['1-1', '1-2', '1-3', '1-4'].forEach(c => add(c + '現', c, '現代の国語', '', '現', '野元', c + '現'));
   ['1-1', '1-2', '1-3', '1-4'].forEach(c => add(c + '古', c, '言語文化', '古', '古', '守安', c + '言'));
@@ -802,7 +862,7 @@ function api_load() {
   });
   const schemas = {};
   TABLE_ORDER.forEach(k => {
-    schemas[k] = { sheet: SCHEMAS[k].sheet, desc: SCHEMAS[k].desc, cols: SCHEMAS[k].cols.map(c => ({ key: c.key, label: c.label, type: c.type, required: !!c.required, width: c.width })) };
+    schemas[k] = { sheet: SCHEMAS[k].sheet, desc: SCHEMAS[k].desc, cols: SCHEMAS[k].cols.map(c => ({ key: c.key, label: c.label, type: c.type, required: !!c.required, auto: !!c.auto, width: c.width })) };
   });
   let appUrl = '', ssUrl = '';
   try { appUrl = ScriptApp.getService().getUrl() || ''; } catch (e) { appUrl = ''; }

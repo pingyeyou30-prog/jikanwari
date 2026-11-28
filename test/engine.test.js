@@ -161,7 +161,7 @@ test('色: 学年はクラス欄の先頭の半角 1〜3、科目は同名なら
 
   const m = R('m');
   assert.equal(m.courses.find(c => c.id === '3選現探').grade, 3);
-  assert.equal(m.courses.find(c => c.id === '総探' && c.teacher === '平野').grade, 3);   // クラス「3年」→ 3年
+  assert.equal(m.courses.find(c => c.id === '3年総探').grade, 3);   // クラス「3年」→ 3年
   const lesson = R(`expand_(ctx, '2026-06-02', '2026-06-02')`).lessons.find(l => l.courseId === K('1-1現'));
   assert.equal(lesson.grade, 1);
 
@@ -181,36 +181,45 @@ test('色: 学年はクラス欄の先頭の半角 1〜3、科目は同名なら
   assert.equal(evalEngine('hslToHex_(0, 100, 50)'), '#ff0000');
 });
 
-test('講座ID・クラス・担当教員の組で講座を区別する（総探・LHR のように講座IDが重複してよい）', () => {
+test('講座IDは クラス＋略称 で自動作成。同じクラス・略称でも担当教員が違えば別の講座（総探・LHR など）', () => {
   const m = R('m');
-  const sotan = m.courses.filter(c => c.id === '総探');
-  assert.deepEqual(sotan.map(c => c.key), ['総探／2-3／守安', '総探／3年／平野']);
-  assert.equal(m.courses.find(c => c.id === 'LHR').key, 'LHR／2-3／守安');
+  assert.deepEqual(m.courses.filter(c => c.abbr === '総探').map(c => c.key), ['2-3総探／2-3／守安', '3年総探／3年／平野']);
+  assert.equal(m.courses.find(c => c.abbr === 'LHR').key, '2-3LHR／2-3／守安');
+  assert.ok(m.courses.every(c => c.id === c.class + c.abbr));
 
-  // 水曜6限は 守安の「総探／2-3／守安」と 平野の「総探／3年／平野」が同時に入っているが、別の講座なので重複ではない
+  // 水曜6限は 守安の「2-3総探」と 平野の「3年総探」が同時に入っているが、別の講座・別のクラスなので重複ではない
   const wed = R(`expand_(ctx, '2026-06-03', '2026-06-03')`);
   const at6 = wed.lessons.filter(l => l.period === 6 && l.abbr === '総探');
-  assert.deepEqual(at6.map(l => [l.courseId, l.class, l.teacher]), [['総探／2-3／守安', '2-3', '守安'], ['総探／3年／平野', '3年', '平野']]);
+  assert.deepEqual(at6.map(l => [l.courseId, l.class, l.teacher]), [['2-3総探／2-3／守安', '2-3', '守安'], ['3年総探／3年／平野', '3年', '平野']]);
   assert.equal(R(`findConflicts_(expand_(ctx, '2026-06-03', '2026-06-03').lessons)`).length, 0);
 
   // 回数表も別々に数える
   const c = R(`courseEntries_(ctx, '2026-05-25', '2026-07-02')`).courses;
-  assert.equal(c.find(x => x.courseId === '総探／2-3／守安').count, 12);   // 水5・6限 × 6週
-  assert.equal(c.find(x => x.courseId === '総探／3年／平野').count, 6);    // 水6限 × 6週
+  assert.equal(c.find(x => x.courseId === '2-3総探／2-3／守安').count, 12);   // 水5・6限 × 6週
+  assert.equal(c.find(x => x.courseId === '3年総探／3年／平野').count, 6);    // 水6限 × 6週
 
-  // 片方だけを削除できる（もう一方は残る）
-  const del = R(`(function(){ const ch = changeRows_(ctx, opsCancel_({ date: '2026-06-03', period: 6, courseId: '総探／3年／平野' }), 'X', '', '');
-    T.changes = T.changes.concat(ch); const c2 = buildCtx_(toMasters_(T));
-    return expand_(c2, '2026-06-03', '2026-06-03').lessons.filter(l => l.period === 6 && l.abbr === '総探').map(l => l.courseId); })()`);
-  assert.deepEqual(del, ['総探／2-3／守安']);
+  // 同じクラス・略称に担当教員が2人（同じクラスに二人でかかる）: 別の講座として両方が数えられ、片方だけを削除できる
+  const two = R(`(function(){
+    T.courses.push({ id: '', class: '2-3', subject: '総合的な探究の時間', part: '', abbr: '総探', teacher: '北川', eventName: '総探' });
+    T.base.push({ weekday: '水', period: 6, courseId: '2-3総探／2-3／北川' });
+    const m2 = toMasters_(T); const c2 = buildCtx_(m2);
+    const at = () => expand_(c2, '2026-06-03', '2026-06-03').lessons.filter(l => l.period === 6 && l.abbr === '総探').map(l => l.teacher);
+    const before = at();
+    c2.m.changes = [{ id: 'X', date: '2026-06-03', period: 6, op: 'cancel', courseId: '2-3総探／2-3／北川', teacher: '', note: '', at: '' }];
+    return { before: before, after: at(), keys: m2.courses.filter(c => c.abbr === '総探').map(c => c.key) };
+  })()`);
+  assert.deepEqual(two.before.slice().sort(), ['北川', '平野', '守安'].sort());
+  assert.equal(two.before.length, 3);
+  assert.deepEqual(two.after.slice().sort(), ['平野', '守安'].sort());   // 北川の分だけ消え、同じクラス・略称の守安の分は残る
+  assert.equal(new Set(two.keys).size, 3);
 });
 
 test('旧形式（講座IDだけ）の参照は、IDが一意の講座にだけ使える。曖昧なら適用できない変更になる', () => {
   const ok = R(`expand_(ctx, '2026-06-02', '2026-06-02')`, `T.changes = [{ id: 'X', date: '2026-06-02', period: 3, op: '削除', courseId: '3-4論' }]`);
   assert.equal(ok.unapplied.length, 0);
   assert.equal(ok.cancelled[0].courseId, K('3-4論'));          // 内部では識別キーに解決される
-  const ng = R(`expand_(ctx, '2026-06-03', '2026-06-03')`, `T.changes = [{ id: 'X', date: '2026-06-03', period: 6, op: '削除', courseId: '総探' }]`);
-  assert.equal(ng.unapplied.length, 1);
+  const ng = R(`expand_(ctx, '2026-06-03', '2026-06-03')`, `T.courses.push({ id: '', class: '2-3', subject: 's', part: '', abbr: '総探', teacher: '北川', eventName: '' }); T.changes = [{ id: 'X', date: '2026-06-03', period: 6, op: '削除', courseId: '2-3総探' }]`);
+  assert.equal(ng.unapplied.length, 1);   // 同じ「2-3総探」が2つ（守安・北川）あるので、IDだけでは決められない
   assert.match(ng.unapplied[0].reason, /講座の表にありません/);
   // 変更の記録を作るときは、旧形式のIDも識別キーに直して書く
   const rows = R(`changeRows_(ctx, opsCancel_({ date: '2026-06-02', period: 3, courseId: '3-4論' }), 'X', '', '')`);
@@ -218,17 +227,19 @@ test('旧形式（講座IDだけ）の参照は、IDが一意の講座にだけ�
 });
 
 test('講座の表の検査と、キー変更時の参照の付け替え', () => {
-  const rows = (...cs) => cs.map(([id, cls, teacher]) => ({ id, class: cls, teacher, subject: 's' }));
+  const rows = (...cs) => cs.map(([cls, abbr, teacher]) => ({ class: cls, abbr, teacher, subject: 's' }));
   const err = rs => evalEngine(`courseRowsError_(${JSON.stringify(rs)})`);
-  assert.equal(err(rows(['総探', '2-3', '守安'], ['総探', '3年', '平野'], ['総探', '2-3', '平野'], ['LHR', '2-3', '守安'])), '');   // ID が同じでも組が違えばよい
-  assert.match(err(rows(['総探', '2-3', '守安'], ['総探', '2-3', '守安'])), /2行目: 講座ID・クラス・担当教員の組み合わせ「総探／2-3／守安」が重複しています/);
-  assert.match(err(rows(['総探', '2-3', '守安'], ['LHR', '3年／A', '守安'])), /「／」は使えません/);
-  assert.equal(err([{ id: '', class: '', teacher: '' }]), '');   // 空行は無視
+  assert.equal(err(rows(['2-3', '総探', '守安'], ['3年', '総探', '平野'], ['2-3', '総探', '平野'], ['2-3', 'LHR', '守安'])), '');   // クラスか略称か担当が違えばよい
+  assert.match(err(rows(['2-3', '総探', '守安'], ['2-3', '総探', '守安'])), /2行目: クラス・略称・担当教員の組み合わせ「2-3総探／2-3／守安」が重複しています/);
+  assert.match(err(rows(['2-3', '総探', '守安'], ['3年／A', 'LHR', '守安'])), /「／」は使えません/);
+  assert.equal(err([{ class: '', abbr: '', teacher: '' }]), '');   // 空行は無視
+  assert.equal(evalEngine(`courseIdOf_(' 2-3 ', '総探')`), '2-3総探');
 
-  const map = { '総探／2-3／守安': '総探／2-3／北川' };
-  const out = evalEngine(`remapCourseRefs_([{ courseId: '総探／2-3／守安', x: 1 }, { courseId: 'LHR／2-3／守安' }], ${JSON.stringify(map)})`);
-  assert.deepEqual(out.map(r => r.courseId), ['総探／2-3／北川', 'LHR／2-3／守安']);
+  const map = { '2-3総探／2-3／守安': '2-3総探／2-3／北川' };
+  const out = evalEngine(`remapCourseRefs_([{ courseId: '2-3総探／2-3／守安', x: 1 }, { courseId: '2-3LHR／2-3／守安' }], ${JSON.stringify(map)})`);
+  assert.deepEqual(out.map(r => r.courseId), ['2-3総探／2-3／北川', '2-3LHR／2-3／守安']);
 });
+
 
 test('色の設定: 学年は濃色パレット・科目は淡色パレットから選べ、設定がなければ標準色', () => {
   // 標準の学年色は系統がはっきり違う（青・黄・赤紫）。色相の差が大きいこと

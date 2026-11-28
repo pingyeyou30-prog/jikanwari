@@ -149,6 +149,7 @@ table.cnt tbody td.today.chg { color: var(--accent-ink); }
 .clrrow .gband { display: inline-block; width: 8px; height: 22px; border-radius: 3px; background: var(--gc); }
 .pal input[type=color] { width: 36px; min-height: 28px; padding: 1px 3px; cursor: pointer; }
 @media (max-width: 700px) { .clrrow { grid-template-columns: 1fr; } }
+.autoid { display: inline-block; padding: 0 8px; color: var(--muted); font-weight: 600; white-space: nowrap; }
 .clr { display: flex; gap: 6px; align-items: center; }
 .clr input[type=color] { width: 44px; min-height: 30px; padding: 1px 3px; cursor: pointer; }
 input.bad { border-color: var(--bad); background: var(--bad-weak); }
@@ -268,6 +269,8 @@ function toMinutes_(hhmm) { const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm || ''); re
 /* ---------------------------------------------------------------- 色（学年・科目・教員） */
 /** クラス欄から学年（1〜3）を読む。先頭が半角の 1〜3 でなければ 0（学年なし） */
 function gradeOf_(cls) { const m = /^[1-3]/.exec(String(cls == null ? '' : cls)); return m ? Number(m[0]) : 0; }
+/** 講座ID = クラス + 略称（例: 2-3 + 総探 → 2-3総探）。自動で作られ、入力はしない */
+function courseIdOf_(cls, abbr) { return String(cls == null ? '' : cls).trim() + String(abbr == null ? '' : abbr).trim(); }
 /** 講座の識別キー「講座ID／クラス／担当教員」。基本時間割・変更は講座をこの形で指す（講座IDだけでは一意でない） */
 function courseKey_(id, cls, teacher) { return [id, cls, teacher].map(v => String(v == null ? '' : v).trim()).join('／'); }
 /** 講座の表の行から、組み合わせの重複・使えない文字を調べる（問題なければ空文字） */
@@ -275,10 +278,10 @@ function courseRowsError_(rows) {
   const seen = {};
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
-    if (!r.id && !r.subject && !r.class) continue;
-    for (const k of ['id', 'class', 'teacher']) if (String(r[k] || '').indexOf('／') >= 0) return (i + 1) + '行目: 「／」は使えません（' + r[k] + '）';
-    const key = courseKey_(r.id, r.class, r.teacher);
-    if (seen[key]) return (i + 1) + '行目: 講座ID・クラス・担当教員の組み合わせ「' + key + '」が重複しています';
+    if (!r.abbr && !r.subject && !r.class) continue;
+    for (const k of ['class', 'abbr', 'teacher']) if (String(r[k] || '').indexOf('／') >= 0) return (i + 1) + '行目: 「／」は使えません（' + r[k] + '）';
+    const key = courseKey_(courseIdOf_(r.class, r.abbr), r.class, r.teacher);
+    if (seen[key]) return (i + 1) + '行目: クラス・略称・担当教員の組み合わせ「' + key + '」が重複しています（講座ID／クラス／担当教員）';
     seen[key] = true;
   }
   return '';
@@ -347,12 +350,15 @@ function toMasters_(T) {
   const wd = v => (v === '' || v == null) ? -1 : WEEKDAY_CHARS.indexOf(v);
   return {
     teachers: (T.teachers || []).filter(r => r.name).map(r => ({ name: String(r.name), calendarId: r.calendarId || '', note: r.note || '', color: r.color || '' })),
-    courses: (T.courses || []).filter(r => r.id).map(r => {
+    courses: (T.courses || []).filter(r => r.id || r.abbr || r.subject).map(r => {
       const cls = r.class || '';
       const abbr = r.abbr || r.part || r.subject || '';
+      const id = courseIdOf_(cls, r.abbr) || String(r.id || '');                  // 講座ID は クラス+略称 から自動で作る（保存された値は使わない）
+      const legacyId = r.id && String(r.id) !== id ? String(r.id) : '';           // 以前のバージョンで付けた講座ID（古い参照を読むため）
       return {
-        id: String(r.id), key: courseKey_(r.id, cls, r.teacher), class: cls, grade: gradeOf_(cls), subject: r.subject || '', part: r.part || '', abbr: abbr,
-        teacher: r.teacher || '', eventName: r.eventName || '', label: r.eventName || (cls + abbr) || String(r.id)
+        id: id, legacyId: legacyId, key: courseKey_(id, cls, r.teacher), legacyKey: legacyId ? courseKey_(legacyId, cls, r.teacher) : '',
+        class: cls, grade: gradeOf_(cls), subject: r.subject || '', part: r.part || '', abbr: abbr,
+        teacher: r.teacher || '', eventName: r.eventName || '', label: r.eventName || (cls + abbr) || id
       };
     }),
     base: (T.base || []).filter(r => r.weekday || r.courseId).map(r => ({
@@ -378,9 +384,12 @@ function buildCtx_(m) {
     terms: m.terms.filter(t => isIso_(t.from) && isIso_(t.to) && t.from <= t.to).sort((a, b) => a.no - b.no)
   };
   // 講座は識別キーで引く。旧形式（講座IDだけ）の参照は、IDが一意の講座に限って引ける
-  const idCount = {};
-  m.courses.forEach(c => { idCount[c.id] = (idCount[c.id] || 0) + 1; if (!(c.key in ctx.courseById)) ctx.courseById[c.key] = c; });
-  m.courses.forEach(c => { if (idCount[c.id] === 1 && !(c.id in ctx.courseById)) ctx.courseById[c.id] = c; });
+  const idCount = {}, ids = c => [c.id, c.legacyId].filter(Boolean);
+  m.courses.forEach(c => {
+    ids(c).forEach(x => { idCount[x] = (idCount[x] || 0) + 1; });
+    [c.key, c.legacyKey].filter(Boolean).forEach(k => { if (!(k in ctx.courseById)) ctx.courseById[k] = c; });
+  });
+  m.courses.forEach(c => ids(c).forEach(x => { if (idCount[x] === 1 && !(x in ctx.courseById)) ctx.courseById[x] = c; }));
   m.teachers.forEach(t => { ctx.teacherByName[t.name] = t; });
   m.base.forEach(b => {
     if (b.weekday < 0 || b.period == null || !ctx.courseById[b.courseId]) return;
@@ -724,6 +733,15 @@ function adoptLoad(r) {
     else { const drop = new Set(by[k].map(p => p.index)); S.T[k] = S.T[k].filter((_, i) => !drop.has(i)); }
   });
   rebuild();
+  // 以前のバージョンの講座の参照（旧ID・旧キー）を、いまの識別キーに直して保存し直す
+  const moved = [];
+  ['base', 'changes'].forEach(k => {
+    if (blocked.has(k)) return;
+    let changed = false;
+    const rows = S.T[k].map(r => { const c = S.ctx.courseById[r.courseId]; if (c && c.key !== r.courseId) { changed = true; return Object.assign({}, r, { courseId: c.key }); } return r; });
+    if (changed) { S.T[k] = rows; moved.push(k); }
+  });
+  if (moved.length) { rebuild(); moved.forEach(persist); }
 }
 const blocked = new Set();   // 読み込みに失敗した表（上書きして消さないよう、保存しない）
 
@@ -1236,12 +1254,13 @@ function viewMst() {
   const sc = S.boot.schemas[m.key];
   if (!m.rows) {
     m.rows = JSON.parse(JSON.stringify(S.T[m.key]));
-    if (m.key === 'courses') m.rows.forEach(r => { r._k0 = courseKey_(r.id, r.class, r.teacher); });   // 付け替え用に元のキーを覚える
+    if (m.key === 'courses') m.rows.forEach(r => { r._k0 = rowKey(r); });      // 付け替え用に元のキーを覚える
+    if (m.key === 'teachers') m.rows.forEach(r => { r._n0 = r.name; });         // 付け替え用に元の名前を覚える
   }
-  const lost = (m.key === 'base' || m.key === 'changes') ? m.rows.map((r, i) => (r.courseId && !S.ctx.courseById[r.courseId]) ? i + 1 : 0).filter(Boolean) : [];
+  const notes = consistencyNotes(m.key, m.rows);
   h += '<p class="hint">' + esc(sc.desc) + '</p>' +
-    (lost.length ? '<div class="note warn">講座の表にない講座を指している行があります（' + lost.join('、') + ' 行目）。講座を選び直してください。</div>' : '') +
-    '<div class="tablewrap mst" style="margin-top:12px"><table class="t"><thead><tr><th class="rn">#</th>' + sc.cols.map(c => '<th style="min-width:' + Math.max(60, c.width || 80) + 'px">' + esc(c.label) + (c.required ? ' <span class="muted">*</span>' : '') + '</th>').join('') + '<th></th></tr></thead><tbody>' +
+    (notes.length ? '<div class="note warn"><b>確認してください</b><ul>' + notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul></div>' : '') +
+    '<div class="tablewrap mst" style="margin-top:12px"><table class="t"><thead><tr><th class="rn">#</th>' + sc.cols.map(c => '<th style="min-width:' + Math.max(60, c.width || 80) + 'px">' + esc(c.label) + (c.required ? ' <span class="muted">*</span>' : '') + (c.auto ? ' <span class="badge">自動</span>' : '') + '</th>').join('') + '<th></th></tr></thead><tbody>' +
     (m.rows.length ? m.rows.map((row, r) => '<tr><td class="rn">' + (r + 1) + '</td>' + sc.cols.map(c => '<td>' + cellInput(c, row[c.key], r) + '</td>').join('') + '<td><button class="btn sm ghost" data-act="m-del" data-r="' + r + '" title="この行を削除" aria-label="この行を削除">✕</button></td></tr>').join('')
       : '<tr><td colspan="' + (sc.cols.length + 2) + '" class="empty">行がありません。「行を追加」から入力してください。</td></tr>') +
     '</tbody></table></div><div class="row no-print" style="margin-top:12px"><button class="btn" data-act="m-add">＋ 行を追加</button><span class="spacer"></span>' +
@@ -1249,9 +1268,30 @@ function viewMst() {
   return h + '</div>';
 }
 
+/** 講座の表の行の識別キー（講座ID は クラス+略称 から自動で作る） */
+const rowKey = r => courseKey_(courseIdOf_(r.class, r.abbr), r.class, r.teacher);
+
+/** 表の編集中に見つけた不整合の注意（保存はできる） */
+function consistencyNotes(key, rows) {
+  const out = [], teachers = new Set(S.m.teachers.map(t => t.name)), periods = new Set(S.m.periods.map(p => p.period));
+  rows.forEach((r, i) => {
+    const n = (i + 1) + '行目: ';
+    if (key === 'courses' && (r.abbr || r.class || r.subject)) {
+      if (!r.teacher) out.push(n + '担当教員が未設定です');
+      else if (!teachers.has(r.teacher)) out.push(n + '担当教員「' + r.teacher + '」が教員の表にいません');
+    }
+    if (key === 'base') {
+      if (r.courseId && !S.ctx.courseById[r.courseId]) out.push(n + '講座「' + r.courseId + '」が講座の表にありません。講座を選び直してください');
+      if (r.period !== '' && r.period != null && !periods.has(Number(r.period))) out.push(n + r.period + '限が時限の表にありません（カレンダーに登録できません）');
+    }
+  });
+  return out;
+}
+
 function cellInput(col, v, r) {
   const a = ' data-r="' + r + '" data-k="' + col.key + '"';
   v = v == null ? '' : v;
+  if (col.auto) { const row = S.mst.rows[r] || {}; return '<span class="autoid" data-idr="' + r + '">' + esc(courseIdOf_(row.class, row.abbr) || '（自動）') + '</span>'; }
   switch (col.type) {
     case 'int': return '<input type="number" min="0"' + a + ' value="' + esc(v) + '">';
     case 'date': return '<input type="date"' + a + ' value="' + esc(v) + '">';
@@ -1268,6 +1308,31 @@ function cellInput(col, v, r) {
   }
 }
 
+/**
+ * 教員の名前を変えたとき、その教員を指している講座の担当・変更の担当と、
+ * 講座の識別キー（担当教員を含む）を使っている基本時間割・変更の参照を、新しい名前に付け替える。反映した件数を返す。
+ */
+function cascadeTeacherRename(rows) {
+  const live = rows.filter(r => r.name);
+  const now = new Set(live.map(r => r.name));
+  const map = {};
+  live.forEach(r => { if (r._n0 && r._n0 !== r.name && !now.has(r._n0)) map[r._n0] = r.name; });
+  if (!Object.keys(map).length) return 0;
+  let count = 0;
+  const keyMap = {};
+  const courses = S.T.courses.map(c => {
+    if (!(c.teacher in map)) return c;
+    const n = Object.assign({}, c, { teacher: map[c.teacher] });
+    keyMap[courseKey_(courseIdOf_(c.class, c.abbr), c.class, c.teacher)] = courseKey_(courseIdOf_(n.class, n.abbr), n.class, n.teacher);
+    count++; return n;
+  });
+  const changes = S.T.changes.map(r => (r.teacher in map) ? (count++, Object.assign({}, r, { teacher: map[r.teacher] })) : r);
+  S.T.courses = courses; S.T.changes = changes;
+  if (Object.keys(keyMap).length) { S.T.base = remapCourseRefs_(S.T.base, keyMap); S.T.changes = remapCourseRefs_(S.T.changes, keyMap); }
+  persist('courses'); persist('base'); persist('changes');
+  return count;
+}
+
 async function saveMaster() {
   try {
     if (S.mst.key === 'courses') {
@@ -1282,9 +1347,9 @@ async function saveMaster() {
     if (S.mst.key === 'courses') {
       // 講座ID・クラス・担当教員を修正した講座は、基本時間割・変更の参照も新しいキーに付け替える
       const rows = S.mst.rows.filter(r => r.id || r.subject || r.class);
-      const now = new Set(rows.map(r => courseKey_(r.id, r.class, r.teacher)));
+      const now = new Set(rows.map(rowKey));
       const map = {};
-      rows.forEach(r => { const k = courseKey_(r.id, r.class, r.teacher); if (r._k0 && r._k0 !== k && !now.has(r._k0)) map[r._k0] = k; });
+      rows.forEach(r => { const k = rowKey(r); if (r._k0 && r._k0 !== k && !now.has(r._k0)) map[r._k0] = k; });
       if (Object.keys(map).length) {
         const b2 = remapCourseRefs_(S.T.base, map), c2 = remapCourseRefs_(S.T.changes, map);
         relinked = b2.filter((r, i) => r !== S.T.base[i]).length + c2.filter((r, i) => r !== S.T.changes[i]).length;
@@ -1292,9 +1357,11 @@ async function saveMaster() {
         if (relinked) { persist('base'); persist('changes'); }
       }
     }
+    let renamed = 0;
+    if (S.mst.key === 'teachers') renamed = cascadeTeacherRename(S.mst.rows);
     S.T[S.mst.key] = res.rows; rebuild();
     S.mst.rows = null; S.mst.dirty = false;
-    toast(S.boot.schemas[S.mst.key].sheet + ' を保存しました（' + res.saved + '行）' + (relinked ? '\n基本時間割・変更の参照 ' + relinked + ' 件も新しい講座に付け替えました' : ''), 'ok');
+    toast(S.boot.schemas[S.mst.key].sheet + ' を保存しました（' + res.saved + '行）' + (relinked ? '\n基本時間割・変更の参照 ' + relinked + ' 件も新しい講座に付け替えました' : '') + (renamed ? '\n担当者名の変更を 講座・基本時間割・変更 の ' + renamed + ' 件に反映しました' : ''), 'ok');
     render();
   } catch (e) { fail(e); }
 }
@@ -1463,7 +1530,12 @@ document.addEventListener('input', ev => {
   if (el.dataset.d === 'note') { D.note = el.value; dlgRefreshPreview(); }
   else if (el.dataset.r !== undefined && el.dataset.k) {
     if (S.mst.key === 'courses' && el.dataset.k === 'class' && classError_(el.value)) return;   // 不正な入力は保持しない（change で拒否して戻す）
-    S.mst.rows[Number(el.dataset.r)][el.dataset.k] = el.value; S.mst.dirty = true;
+    const row = S.mst.rows[Number(el.dataset.r)];
+    row[el.dataset.k] = el.value; S.mst.dirty = true;
+    if (S.mst.key === 'courses' && (el.dataset.k === 'class' || el.dataset.k === 'abbr')) {   // 講座ID（クラス+略称）を表示に反映
+      row.id = courseIdOf_(row.class, row.abbr);
+      const sp = document.querySelector('[data-idr="' + el.dataset.r + '"]'); if (sp) sp.textContent = row.id || '（自動）';
+    }
     const tr = el.closest('tr'); if (tr) tr.classList.add('dirty');
   }
 });

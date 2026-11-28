@@ -27,7 +27,7 @@ test('全データを1回の呼び出しで読み込み、保存→再読込で�
 test('保存時の入力チェック（必須・日付・時刻・数字・曜日・期間番号）', () => {
   const env = newEnv({ sample: false });
   const bad = (key, row, re) => assert.throws(() => env.call('api_saveTable', key, [row]), re);
-  bad('courses', { id: '', subject: 'x', abbr: 'x' }, /講座ID.*必須/);
+  bad('courses', { subject: 'x', class: '1' }, /略称.*必須/);
   bad('days', { date: '2026-13-01', kind: '休業' }, /日付が正しくありません/);
   bad('periods', { period: 1, start: '9時', end: '10:00' }, /HH:mm/);
   bad('periods', { period: 'x', start: '09:00', end: '10:00' }, /数字/);
@@ -57,16 +57,17 @@ test('講座のクラス欄: 先頭が半角の 1〜3 でないと「学年が�
   assert.ok(env.ss.getSheetByName('講座'));
 });
 
-test('講座ID・クラス・担当教員の組が重複したらエラー。講座IDだけが同じなら登録できる', () => {
+test('講座IDは「クラス＋略称」から自動で作られ、クラス・略称・担当教員の組が重複したらエラー', () => {
   const env = newEnv({ sample: false });
-  const c = (id, cls, teacher) => ({ id, class: cls, teacher, subject: '総合的な探究の時間', abbr: '総探' });
-  // ご指定の例: 総探／2-3／守安、総探／3年／平野、LHR／2-3／守安
-  env.call('api_saveTable', 'courses', [c('総探', '2-3', '守安'), c('総探', '3年', '平野'), c('LHR', '2-3', '守安'), c('総探', '2-3', '平野')]);
-  assert.equal(env.call('api_load').tables.courses.length, 4);
-  assert.throws(() => env.call('api_saveTable', 'courses', [c('総探', '2-3', '守安'), c('総探', '3年', '平野'), c('総探', '2-3', '守安')]),
-    /3行目: 講座ID・クラス・担当教員の組み合わせ「総探／2-3／守安」が重複しています/);
-  assert.throws(() => env.call('api_saveTable', 'courses', [c('総探', '2-3', '守安'), c('総探', '2-3', '守安')]), /重複/);
-  assert.throws(() => env.call('api_saveTable', 'courses', [c('総探', '2-3／x', '守安')]), /「／」は使えません/);
+  const c = (cls, abbr, teacher, id) => ({ id, class: cls, abbr, teacher, subject: '総合的な探究の時間' });
+  // 入力した講座IDは使われず、クラス＋略称になる。同じクラス・略称でも担当教員が違えば別の講座（同じクラスに2人など）
+  env.call('api_saveTable', 'courses', [c('2-3', '総探', '守安', 'でたらめ'), c('3年', '総探', '平野'), c('2-3', 'LHR', '守安'), c('2-3', '総探', '平野')]);
+  const t = env.call('api_load').tables.courses;
+  assert.deepEqual(t.map(x => x.id), ['2-3総探', '3年総探', '2-3LHR', '2-3総探']);
+  assert.throws(() => env.call('api_saveTable', 'courses', [c('2-3', '総探', '守安'), c('3年', '総探', '平野'), c('2-3', '総探', '守安')]),
+    /3行目: クラス・略称・担当教員の組み合わせ「2-3総探／2-3／守安」が重複しています/);
+  assert.throws(() => env.call('api_saveTable', 'courses', [c('2-3', '総探', '守安'), c('2-3', '総探', '守安')]), /重複/);
+  assert.throws(() => env.call('api_saveTable', 'courses', [c('2-3／x', '総探', '守安')]), /「／」は使えません/);
   assert.equal(env.call('api_load').tables.courses.length, 4);   // 拒否されたときは保存済みのデータが壊れない
 });
 
@@ -75,7 +76,8 @@ test('サンプルの基本時間割・変更は「講座ID／クラス／担当
   const keys = new Set(t.courses.map(c => c.id + '／' + c.class + '／' + c.teacher));
   assert.equal(keys.size, t.courses.length);
   assert.ok(t.base.every(b => keys.has(b.courseId)) && t.changes.every(x => keys.has(x.courseId)));
-  assert.ok(t.base.some(b => b.courseId === '総探／3年／平野'));
+  assert.ok(t.base.some(b => b.courseId === '3年総探／3年／平野'));
+  assert.ok(t.courses.every(c => c.id === c.class + c.abbr), '講座IDはクラス＋略称');
 });
 
 test('色の表（学年・科目の色）: 保存・再読込でき、不正な値は拒否', () => {
@@ -322,4 +324,55 @@ test('カレンダーの作成制限: 待てば解除される場合は再試行
   const r = env.call('api_syncRun', '平野', '2026-06-01', '2026-06-12', ev);
   assert.equal(r.created, ev.length); assert.equal(r.rateLimited, false);
   assert.equal(cal.events.length, ev.length);
+});
+
+test('基本時間割・変更の「講座」プルダウンは、講座シートの「参照名」列（講座ID／クラス／担当教員）を候補にする', () => {
+  const env = newEnv();
+  const colOf = (sheet, label) => env.ss.getSheetByName(sheet).data[0].indexOf(label) + 1;
+  const refCol = colOf('講座', '参照名');
+  assert.ok(refCol > 7, '講座シートの右端に参照名の列がある');
+  const f = env.ss.getSheetByName('講座').formulas['2,' + refCol];
+  assert.match(f, /^=ARRAYFORMULA\(/);
+  assert.match(f, /B2:B300&E2:E300&"／"&B2:B300&"／"&F2:F300/);       // クラス＋略称／クラス／担当教員
+  for (const sheet of ['基本時間割', '変更']) {
+    const rule = env.ss.getSheetByName(sheet).validations[colOf(sheet, '講座')];
+    const call = rule.calls.find(c => c[0] === 'requireValueInRange');
+    assert.equal(call[1].sheet.name, '講座', sheet);
+    assert.equal(call[1].c, refCol, sheet);                        // 参照名の列を指している
+    assert.ok(rule.calls.some(c => c[0] === 'setAllowInvalid' && c[1] === true));
+  }
+});
+
+test('以前のバージョンのシート（講座IDだけのプルダウンが残っている）は、起動時に1回だけ新しい規則に置き換わる', () => {
+  const env = newEnv();
+  const sh = env.ss.getSheetByName('変更');
+  const col = sh.data[0].indexOf('講座') + 1;
+  // 古い状態を再現: 講座ID（講座シートのA列）だけのリスト・バージョン印なし・参照名の列なし
+  const old = { calls: [['requireValueInRange', { sheet: env.ss.getSheetByName('講座'), c: 1 }, true]] };
+  sh.validations[col] = old;
+  const cs = env.ss.getSheetByName('講座');
+  cs.data[0] = cs.data[0].filter(h => h !== '参照名'); cs.formulas = {};
+  delete env.props.SHEET_SCHEMA;
+
+  env.call('api_load');
+  assert.notEqual(sh.validations[col], old);
+  assert.equal(sh.validations[col].calls.find(c => c[0] === 'requireValueInRange')[1].c, cs.data[0].indexOf('参照名') + 1);
+  assert.equal(cs.data[0].filter(h => h === '参照名').length, 1);
+  // 2回目以降はやり直さない（毎回の起動で重くならない）
+  const again = sh.validations[col];
+  env.call('api_load');
+  assert.equal(sh.validations[col], again);
+  assert.equal(env.props.SHEET_SCHEMA, '2');
+});
+
+test('旧バージョンの講座ID（総探 など）が保存されたシートも読め、講座IDは読み込み時に作り直される', () => {
+  const env = newEnv({ sample: false });
+  env.call('api_load');
+  const cs = env.ss.getSheetByName('講座');
+  cs.data = [['講座ID', 'クラス', '科目', '区分', '略称', '担当教員', '予定名'], ['総探(守安)', '2-3', '総合的な探究の時間', '', '総探', '守安', '総探']];
+  const r = env.call('api_load').tables.courses;
+  assert.equal(r[0].id, '総探(守安)');              // シートの値はそのまま返す（画面側で クラス＋略称 に作り直す）
+  const lessons = run({ courses: r, base: [{ weekday: '水', period: 6, courseId: '総探(守安)' }, { weekday: '水', period: 5, courseId: '総探(守安)／2-3／守安' }], periods: [{ period: 5, start: '13:20', end: '14:05' }, { period: 6, start: '14:15', end: '15:00' }] },
+    `expand_(ctx, '2026-06-03', '2026-06-03').lessons.map(l => l.courseId)`);
+  assert.deepEqual(lessons, ['2-3総探／2-3／守安', '2-3総探／2-3／守安']);     // 旧ID・旧キーの参照も、いまの識別キーの講座に解決される
 });

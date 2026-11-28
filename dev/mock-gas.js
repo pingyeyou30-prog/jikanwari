@@ -71,6 +71,9 @@ class MockRange {
     return chain(this);
   }
   setValue(v) { this.sheet._set(this.r, this.c, v); return chain(this); }
+  /** 入力規則・数式は記録する（テストで、どの列にどんな規則が付いたかを確認できる） */
+  setDataValidation(rule) { for (let j = 0; j < this.nc; j++) this.sheet.validations[this.c + j] = rule; return chain(this); }
+  setFormula(f) { this.sheet.formulas[this.r + ',' + this.c] = f; return chain(this); }
   clearContent() {
     for (let i = 0; i < this.nr; i++) for (let j = 0; j < this.nc; j++) this.sheet._set(this.r + i, this.c + j, '');
     return chain(this);
@@ -78,7 +81,7 @@ class MockRange {
 }
 
 class MockSheet {
-  constructor(ss, name, id) { this.ss = ss; this.name = name; this.id = id; this.data = []; this.frozen = 0; this.maxRows = 1000; }
+  constructor(ss, name, id) { this.ss = ss; this.name = name; this.id = id; this.data = []; this.frozen = 0; this.maxRows = 1000; this.validations = {}; this.formulas = {}; }
   _set(r, c, v) {
     while (this.data.length < r) this.data.push([]);
     const row = this.data[r - 1];
@@ -166,7 +169,12 @@ function createEnv(opts = {}) {
   const uiLog = [];
   const sleeps = [];
 
-  const builder = chain({ build() { return {}; } });
+  // 入力規則のビルダー: 呼ばれたメソッドを記録して build() で返す
+  const newValidation = () => {
+    const calls = [];
+    const b = new Proxy({}, { get(_, p) { if (p === 'build') return () => ({ calls }); return (...a) => { calls.push([p, ...a]); return b; }; } });
+    return b;
+  };
   const ui = {
     alert(...a) { uiLog.push(['alert', ...a]); return 'OK'; },
     ButtonSet: { OK: 'OK', OK_CANCEL: 'OK_CANCEL' }, Button: { OK: 'OK', CANCEL: 'CANCEL' },
@@ -184,7 +192,7 @@ function createEnv(opts = {}) {
     console, JSON, Math, Object, Array, String, Number, Date: FakeDate, RegExp, Error, Set, Map, Intl, isNaN, parseInt, parseFloat, Symbol, Promise,
     SpreadsheetApp: {
       getActiveSpreadsheet: () => ss, openById: () => ss, getUi: () => ui,
-      newDataValidation: () => builder
+      newDataValidation: newValidation
     },
     CalendarApp: {
       getCalendarById: id => {
