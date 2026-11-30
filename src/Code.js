@@ -101,6 +101,15 @@ const SCHEMAS = {
       { key: 'color', label: '色', type: 'color', required: true, width: 80 }
     ]
   },
+  marks: {
+    sheet: '目印',
+    desc: '授業時数画面で日付をダブルクリックして付けた目印（＊）。小テスト実施日など、覚えておきたい日に使います。メモは自由に書けます（画面ではマウスを載せると表示）。',
+    cols: [
+      { key: 'date', label: '日付', type: 'date', required: true, width: 110 },
+      { key: 'courseId', label: '講座', type: 'ref:courses', required: true, width: 200 },
+      { key: 'note', label: 'メモ', type: 'text', width: 260 }
+    ]
+  },
   changes: {
     sheet: '変更',
     desc: '時間割の変更記録。1行 = 授業1コマの「削除」または「追加」。交換は削除＋追加の組で記録されます（変更IDが同じ行）。',
@@ -123,7 +132,7 @@ const COURSE_REF_ROWS = 300;
 /** シートの作りに変更があったら上げる。上がっていれば、起動時に1回だけ入力規則などを作り直す */
 const SHEET_SCHEMA_VERSION = '2';
 
-const TABLE_ORDER = ['teachers', 'courses', 'base', 'terms', 'days', 'periods', 'colors', 'changes'];
+const TABLE_ORDER = ['teachers', 'courses', 'base', 'terms', 'days', 'periods', 'colors', 'marks', 'changes'];
 
 /* ================================================================== 小さな共通関数 */
 
@@ -464,6 +473,11 @@ function sanitizeRowsRaw_(key, rows) {
     });
     out.push(o); rowNos.push(i + 1);
   });
+  if (key === 'marks') {   // 同じ日・同じ講座の重複は先の行だけ残す（シートを直接編集して重複しても保存が止まらないように）
+    const seen = {};
+    const keep = out.filter(o => { const k = o.date + '|' + o.courseId; if (seen[k]) return false; seen[k] = true; return true; });
+    out.length = 0; keep.forEach(o => out.push(o));
+  }
   if (key === 'colors') {
     const seen = {};
     out.forEach((o, i) => {
@@ -785,7 +799,7 @@ function sampleTables_() {
   op('C-0004', '2026-06-04', 3, '削除', '3-4論', '', '福田先生 実用数学と交換（3-3売）');
   op('C-0004', '2026-06-03', 5, '追加', '3-4論', '', '福田先生 実用数学と交換（3-3売）');
 
-  return { teachers: teachers, courses: courses, base: base, terms: terms, days: days, periods: periods, colors: [], changes: changes };
+  return { teachers: teachers, courses: courses, base: base, terms: terms, days: days, periods: periods, colors: [], marks: [], changes: changes };
 }
 
 /** サンプルデータをシートに書き込む（既存の内容は置き換わる） */

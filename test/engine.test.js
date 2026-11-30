@@ -280,3 +280,15 @@ test('回数表のまとまり: 科目・担当者・クラスのうち2つ以�
     const gi = courseGroupIndex_(cols); const sizes = []; gi.forEach(x => { sizes[x] = (sizes[x] || 0) + 1; }); return sizes; })()`);
   assert.deepEqual(groups, [4, 4, 4, 4, 2, 4, 1, 2, 1, 1, 1]);
 });
+
+test('回数表の目印（＊）: 講座ごと・日付ごと。旧形式の講座の参照でも付き、存在しない講座の目印は無視', () => {
+  const key = K('1-1現');
+  const marks = [{ date: '2026-06-05', courseId: key, note: '小テスト' }, { date: '2026-06-10', courseId: '1-2現', note: '' }, { date: '2026-06-08', courseId: key, note: '授業のない日' }, { date: '2026-06-09', courseId: 'ない／x／y' }];
+  const c = R(`courseEntries_(ctx, '2026-06-01', '2026-06-30').courses`, `T.marks = ${JSON.stringify(marks)}`);
+  const by = n => c.find(x => x.courseId === K(n));
+  const m11 = by('1-1現').entries.filter(e => e.marked);
+  assert.deepEqual(m11.map(e => [e.date, e.markNote]), [['2026-06-05', '小テスト']]);
+  assert.deepEqual(by('1-2現').entries.filter(e => e.marked).map(e => e.date), ['2026-06-10']);   // 旧形式（講座IDだけ）でも付く
+  assert.equal(by('1-3現').entries.some(e => e.marked), false);                                    // ほかの講座には付かない
+  assert.equal(c.every(x => x.entries.every(e => !e.marked || ['2026-06-05', '2026-06-10'].includes(e.date))), true);
+});

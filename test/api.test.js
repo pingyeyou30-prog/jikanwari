@@ -6,8 +6,8 @@ const { newEnv, run, tablesOf } = require('./helpers.js');
 test('空のスプレッドシートで起動すると必要なシートが作られる', () => {
   const env = newEnv({ sample: false });
   const r = env.call('api_load');
-  assert.deepEqual(Object.values(r.tables).map(t => t.length), [0, 0, 0, 0, 0, 0, 0, 0]);
-  assert.deepEqual(env.ss.getSheets().map(s => s.getName()), ['教員', '講座', '基本時間割', '期間', '日程', '時限', '色', '変更']);
+  assert.deepEqual(Object.values(r.tables).map(t => t.length), [0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(env.ss.getSheets().map(s => s.getName()), ['教員', '講座', '基本時間割', '期間', '日程', '時限', '色', '目印', '変更']);
   assert.deepEqual(env.ss.getSheetByName('期間').getRange(1, 1, 1, 3).getValues()[0], ['期間', '初日', '最終日']);
   assert.equal(r.today.length, 10);
 });
@@ -375,4 +375,20 @@ test('旧バージョンの講座ID（総探 など）が保存されたシー�
   const lessons = run({ courses: r, base: [{ weekday: '水', period: 6, courseId: '総探(守安)' }, { weekday: '水', period: 5, courseId: '総探(守安)／2-3／守安' }], periods: [{ period: 5, start: '13:20', end: '14:05' }, { period: 6, start: '14:15', end: '15:00' }] },
     `expand_(ctx, '2026-06-03', '2026-06-03').lessons.map(l => l.courseId)`);
   assert.deepEqual(lessons, ['2-3総探／2-3／守安', '2-3総探／2-3／守安']);     // 旧ID・旧キーの参照も、いまの識別キーの講座に解決される
+});
+
+test('目印（＊）: 保存・再読込でき、同じ日・同じ講座の重複は1つにまとめ、不正な値は拒否', () => {
+  const env = newEnv();
+  assert.deepEqual(env.call('api_load').tables.marks, []);
+  const key = '1-1現／1-1／野元';
+  const rows = [{ date: '2026-06-05', courseId: key, note: '小テスト' }, { date: '2026-06-05', courseId: key, note: '重複' }, { date: '2026/6/9', courseId: key }];
+  const r = env.call('api_saveTable', 'marks', rows);
+  assert.deepEqual(r.rows, [{ date: '2026-06-05', courseId: key, note: '小テスト' }, { date: '2026-06-09', courseId: key, note: '' }]);   // 重複は先の行だけ
+  assert.deepEqual(env.call('api_load').tables.marks, r.rows);
+  assert.throws(() => env.call('api_saveTable', 'marks', [{ date: '2026-06-05', note: 'x' }]), /「目印」シート: 1行目: 「講座」は必須です/);
+  assert.throws(() => env.call('api_saveTable', 'marks', [{ date: 'x', courseId: key }]), /日付が正しくありません/);
+  // 「講座」プルダウンは、講座シートの参照名の列を候補にする（基本時間割・変更と同じ）
+  const sh = env.ss.getSheetByName('目印');
+  const rule = sh.validations[sh.data[0].indexOf('講座') + 1];
+  assert.equal(rule.calls.find(c => c[0] === 'requireValueInRange')[1].c, env.ss.getSheetByName('講座').data[0].indexOf('参照名') + 1);
 });

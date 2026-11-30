@@ -105,6 +105,10 @@ table.cnt tbody td { background: var(--gbg); }
 table.cnt thead th:not(.rowh) { background: var(--ghd); position: static; }
 table.cnt .gs { border-left: 3px solid var(--gline); }
 table.cnt th.gh { font-size: 12px; font-weight: 700; color: var(--ink); border-bottom: 1px solid var(--line-strong); }
+table.cnt tbody td[data-ck] { user-select: none; cursor: default; }
+.star { color: var(--chg); font-weight: 800; margin-left: 3px; }
+table.cnt tbody td.today .star { color: var(--accent-ink); }
+table.cnt tbody td.mk { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--chg) 55%, transparent); }
 table.cnt tbody td.past { background: color-mix(in srgb, var(--gbg) 30%, var(--past-bg)); color: var(--muted); }
 table.cnt tbody td.today { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
 table.cnt tbody td.chg { color: var(--chg); font-weight: 700; box-shadow: inset 0 -2px 0 var(--chg); }
@@ -368,6 +372,7 @@ function toMasters_(T) {
     days: (T.days || []).filter(r => r.date).map(r => ({
       date: r.date, kind: r.kind, weekday: wd(r.weekday) < 0 ? null : wd(r.weekday), lastPeriod: num(r.lastPeriod), note: r.note || ''
     })),
+    marks: (T.marks || []).filter(r => r.date && r.courseId).map(r => ({ date: r.date, courseId: r.courseId, note: r.note || '' })),
     colors: (T.colors || []).filter(r => r.kind && r.name && r.color).map(r => ({ kind: r.kind, name: String(r.name), color: r.color })),
     periods: (T.periods || []).filter(r => num(r.period) != null).map(r => ({ period: num(r.period), start: r.start || '', end: r.end || '' })),
     changes: (T.changes || []).filter(r => r.id || r.date || r.courseId).map(r => ({
@@ -396,6 +401,9 @@ function buildCtx_(m) {
     (ctx.baseByWd[b.weekday] = ctx.baseByWd[b.weekday] || []).push(b);
   });
   m.days.forEach(d => { if (isIso_(d.date)) ctx.dayByDate[d.date] = d; });
+  // 目印（＊）: 「講座の識別キー|日付」→ メモ。旧形式の講座の参照も、いまの識別キーに解決して引く
+  ctx.marks = {};
+  (m.marks || []).forEach(k => { const c = ctx.courseById[k.courseId]; if (c && !((c.key + '|' + k.date) in ctx.marks)) ctx.marks[c.key + '|' + k.date] = k.note; });
   m.periods.forEach(p => { ctx.periodByNo[p.period] = p; });
   return ctx;
 }
@@ -584,7 +592,8 @@ function courseEntries_(ctx, from, to) {
       last.periods.push(l.period);
       if (l.source === 'add') last.changed = true;
     } else {
-      c.entries.push({ date: l.date, text: fmtMD_(l.date), periods: [l.period], abbr: l.abbr, changed: l.source === 'add', note: l.note });
+      const mk = ctx.marks[c.courseId + '|' + l.date];
+      c.entries.push({ date: l.date, text: fmtMD_(l.date), periods: [l.period], abbr: l.abbr, changed: l.source === 'add', note: l.note, marked: mk !== undefined, markNote: mk || '' });
     }
   });
   courses.forEach(c => { c.days = c.entries.length; });
@@ -735,7 +744,7 @@ function adoptLoad(r) {
   rebuild();
   // 以前のバージョンの講座の参照（旧ID・旧キー）を、いまの識別キーに直して保存し直す
   const moved = [];
-  ['base', 'changes'].forEach(k => {
+  ['base', 'changes', 'marks'].forEach(k => {
     if (blocked.has(k)) return;
     let changed = false;
     const rows = S.T[k].map(r => { const c = S.ctx.courseById[r.courseId]; if (c && c.key !== r.courseId) { changed = true; return Object.assign({}, r, { courseId: c.key }); } return r; });
@@ -953,7 +962,22 @@ function onCtx(ev) {
   openCtx(ev.clientX, ev.clientY, items);
 }
 document.addEventListener('contextmenu', onCtx);
-document.addEventListener('dblclick', onCtx);
+document.addEventListener('dblclick', ev => {
+  if (S.tab === 'cnt') {                                    // 授業時数: 日付のダブルクリックで「＊」の目印を付け外し
+    const td = ev.target.closest('td[data-ck]');
+    if (td) { ev.preventDefault(); toggleMark(td.dataset.ck, td.dataset.cd); }
+    return;
+  }
+  onCtx(ev);
+});
+
+/** 授業時数の日付の目印（＊）を付け外しする（講座ごと・日付ごと） */
+function toggleMark(courseKey, date) {
+  const same = r => r.date === date && (S.ctx.courseById[r.courseId] || {}).key === courseKey;
+  const had = S.T.marks.some(same);
+  S.T.marks = had ? S.T.marks.filter(r => !same(r)) : S.T.marks.concat([{ date: date, courseId: courseKey, note: '' }]);
+  commit('marks');
+}
 
 /* ---- ダイアログ（コマを追加 / 他のコマと交換） */
 function openModal(html) {
@@ -1089,7 +1113,8 @@ function viewCnt() {
   let h = '<div class="panel no-print"><div class="row center">' +
     '<label class="f">期間<select data-ctl="n-term">' + terms.map(t => '<option value="' + t.no + '"' + (t.no === term.no ? ' selected' : '') + '>' + t.name + '（' + mdw(t.from) + '〜' + mdw(t.to) + '）</option>').join('') + '</select></label>' +
     '<label class="f">担当者<select data-ctl="n-who"><option value="">すべて</option>' + S.m.teachers.map(t => '<option' + (t.name === who ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select></label>' +
-    '<span class="spacer"></span><span class="legend"><i class="lg past"></i>経過した日 <i class="lg today"></i>今日 <i class="lg chg"></i>変更で追加された授業</span></div></div>';
+    '<span class="spacer"></span><span class="legend"><i class="lg past"></i>経過した日 <i class="lg today"></i>今日 <i class="lg chg"></i>変更で追加された授業 <b class="star">＊</b>目印</span></div>' +
+    '<p class="hint"><b class="star">＊</b> <b>日付をダブルクリックすると「＊」の目印が付きます</b>（もう一度ダブルクリックで消えます）。小テスト実施日など、覚えておきたい日に使えます。目印は講座ごと・日付ごとに付き、全員で共有されます。メモは「目印」シートに書けます。</p></div>';
   if (!cols.length) return h + '<div class="panel empty">この期間・担当者の授業はありません</div>';
 
   const n = Math.max(...cols.map(c => c.entries.length));
@@ -1114,8 +1139,9 @@ function viewCnt() {
     h += '<tr><th class="rowh">第' + (i + 1) + '回</th>' + cols.map((c, k) => {
       const e = c.entries[i];
       if (!e) return '<td class="' + cc(k) + '"></td>';
-      const cls = cc(k, (e.date < today ? 'past' : e.date === today ? 'today' : '') + (e.changed ? ' chg' : ''));
-      return '<td class="' + cls + '" title="' + esc(e.note || '') + '">' + esc(e.text) + (e.periods.length > 1 ? ' ×' + e.periods.length : '') + '</td>';
+      const cls = cc(k, (e.date < today ? 'past' : e.date === today ? 'today' : '') + (e.changed ? ' chg' : '') + (e.marked ? ' mk' : ''));
+      const tip = [e.note, e.marked ? '＊ ' + (e.markNote || '目印') : ''].filter(Boolean).join(' / ');
+      return '<td class="' + cls + '" data-ck="' + esc(c.courseId) + '" data-cd="' + e.date + '" title="' + esc(tip) + '">' + esc(e.text) + (e.periods.length > 1 ? ' ×' + e.periods.length : '') + (e.marked ? '<span class="star">＊</span>' : '') + '</td>';
     }).join('') + '</tr>';
   }
   return h + '</tbody></table></div></div>';
@@ -1328,8 +1354,8 @@ function cascadeTeacherRename(rows) {
   });
   const changes = S.T.changes.map(r => (r.teacher in map) ? (count++, Object.assign({}, r, { teacher: map[r.teacher] })) : r);
   S.T.courses = courses; S.T.changes = changes;
-  if (Object.keys(keyMap).length) { S.T.base = remapCourseRefs_(S.T.base, keyMap); S.T.changes = remapCourseRefs_(S.T.changes, keyMap); }
-  persist('courses'); persist('base'); persist('changes');
+  if (Object.keys(keyMap).length) { S.T.base = remapCourseRefs_(S.T.base, keyMap); S.T.changes = remapCourseRefs_(S.T.changes, keyMap); S.T.marks = remapCourseRefs_(S.T.marks, keyMap); }
+  persist('courses'); persist('base'); persist('changes'); persist('marks');
   return count;
 }
 
@@ -1351,10 +1377,10 @@ async function saveMaster() {
       const map = {};
       rows.forEach(r => { const k = rowKey(r); if (r._k0 && r._k0 !== k && !now.has(r._k0)) map[r._k0] = k; });
       if (Object.keys(map).length) {
-        const b2 = remapCourseRefs_(S.T.base, map), c2 = remapCourseRefs_(S.T.changes, map);
-        relinked = b2.filter((r, i) => r !== S.T.base[i]).length + c2.filter((r, i) => r !== S.T.changes[i]).length;
-        S.T.base = b2; S.T.changes = c2;
-        if (relinked) { persist('base'); persist('changes'); }
+        const b2 = remapCourseRefs_(S.T.base, map), c2 = remapCourseRefs_(S.T.changes, map), m2 = remapCourseRefs_(S.T.marks, map);
+        relinked = b2.filter((r, i) => r !== S.T.base[i]).length + c2.filter((r, i) => r !== S.T.changes[i]).length + m2.filter((r, i) => r !== S.T.marks[i]).length;
+        S.T.base = b2; S.T.changes = c2; S.T.marks = m2;
+        if (relinked) { persist('base'); persist('changes'); persist('marks'); }
       }
     }
     let renamed = 0;
