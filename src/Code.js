@@ -24,7 +24,7 @@ const MAX_RANGE_DAYS = 400;
 
 /**
  * 各シートの定義。列の順序を入れ替えても、見出し（label）で列を探すので動作します。
- *   type: text | int | date | time | weekday | daykind | op | color | ref:<table>
+ *   type: text | raw | int | date | time | weekday | daykind | op | color | ref:<table>
  *   aliases: 以前のバージョンで使っていた見出し。作り直さなくても、古いシートをそのまま読めるようにする
  *   auto: 値は他の欄から自動で作られる（講座ID = クラス + 略称）。入力された値は使わない
  */
@@ -110,6 +110,26 @@ const SCHEMAS = {
       { key: 'note', label: 'メモ', type: 'text', width: 260 }
     ]
   },
+  notes: {
+    sheet: '掲示板',
+    desc: '掲示板の付箋（セクション）の一覧。内容は「掲示板内容」シートに入ります。画面の「掲示板」タブで編集してください。',
+    cols: [
+      { key: 'id', label: '付箋ID', type: 'text', required: true, width: 130 },
+      { key: 'title', label: 'タイトル', type: 'text', width: 220 },
+      { key: 'color', label: '色', type: 'color', width: 80 },
+      { key: 'order', label: '並び順', type: 'int', width: 70 },
+      { key: 'at', label: '更新日時', type: 'text', width: 140 }
+    ]
+  },
+  notebody: {
+    sheet: '掲示板内容',
+    desc: '掲示板の付箋の本文（見出し・文章・表・リンクなどの並びを JSON で保存）。長い内容は、セルの文字数上限のため複数行に分けて入ります。直接は編集しないでください。',
+    cols: [
+      { key: 'id', label: '付箋ID', type: 'text', required: true, width: 130 },
+      { key: 'seq', label: '順', type: 'int', required: true, width: 50 },
+      { key: 'text', label: '本文', type: 'raw', width: 400 }
+    ]
+  },
   changes: {
     sheet: '変更',
     desc: '時間割の変更記録。1行 = 授業1コマの「削除」または「追加」。交換は削除＋追加の組で記録されます（変更IDが同じ行）。',
@@ -132,7 +152,10 @@ const COURSE_REF_ROWS = 300;
 /** シートの作りに変更があったら上げる。上がっていれば、起動時に1回だけ入力規則などを作り直す */
 const SHEET_SCHEMA_VERSION = '2';
 
-const TABLE_ORDER = ['teachers', 'courses', 'base', 'terms', 'days', 'periods', 'colors', 'marks', 'changes'];
+const TABLE_ORDER = ['teachers', 'courses', 'base', 'terms', 'days', 'periods', 'colors', 'marks', 'notes', 'notebody', 'changes'];
+
+/** 掲示板の本文は、1セル 50,000 文字の上限があるため、この長さで分けて保存する */
+const NOTE_CHUNK = 30000;
 
 /* ================================================================== 小さな共通関数 */
 
@@ -262,6 +285,7 @@ function normCell_(col, v) {
     case 'weekday': return normWeekday_(v);
     case 'daykind': return v === '' || v == null ? '' : normDayKind_(v);
     case 'op': { const o = normOp_(v); return o ? OP_LABELS[o] : String(v == null ? '' : v).trim(); }
+    case 'raw': return v == null ? '' : String(v);   // 前後の空白も含めてそのまま（掲示板の本文の断片など）
     default: return v == null ? '' : String(v).trim();
   }
 }
@@ -473,6 +497,9 @@ function sanitizeRowsRaw_(key, rows) {
     });
     out.push(o); rowNos.push(i + 1);
   });
+  if (key === 'notebody') {
+    out.forEach((o, i) => { if (o.text.length > 49000) throw new Error(rowNos[i] + '行目: 本文が長すぎます（' + o.text.length + '文字）'); });
+  }
   if (key === 'marks') {   // 同じ日・同じ講座の重複は先の行だけ残す（シートを直接編集して重複しても保存が止まらないように）
     const seen = {};
     const keep = out.filter(o => { const k = o.date + '|' + o.courseId; if (seen[k]) return false; seen[k] = true; return true; });
@@ -799,7 +826,41 @@ function sampleTables_() {
   op('C-0004', '2026-06-04', 3, '削除', '3-4論', '', '福田先生 実用数学と交換（3-3売）');
   op('C-0004', '2026-06-03', 5, '追加', '3-4論', '', '福田先生 実用数学と交換（3-3売）');
 
-  return { teachers: teachers, courses: courses, base: base, terms: terms, days: days, periods: periods, colors: [], marks: [], changes: changes };
+  return { teachers: teachers, courses: courses, base: base, terms: terms, days: days, periods: periods, colors: [], marks: [], notes: sampleNotes_().notes, notebody: sampleNotes_().notebody, changes: changes };
+}
+
+/** 文字列を n 文字ずつに分ける（絵文字などのサロゲートペアを途中で切らない） */
+function splitText_(str, n) {
+  const out = [];
+  for (let i = 0; i < str.length;) {
+    let e = Math.min(i + n, str.length);
+    if (e < str.length && str.charCodeAt(e - 1) >= 0xD800 && str.charCodeAt(e - 1) <= 0xDBFF) e--;
+    out.push(str.slice(i, e)); i = e;
+  }
+  return out.length ? out : [''];
+}
+
+/** 掲示板のサンプル（付箋2枚）。ブロック: h=見出し p=文章 ul=箇条書き table=表 link=リンク */
+function sampleNotes_() {
+  const defs = [
+    { id: 'Nsample1', title: '定期考査の申し合わせ', color: '#fef9c3', blocks: [
+      { t: 'h', text: '作問・実施' },
+      { t: 'ul', text: '作問は実施の2週間前までに共有フォルダへ\n共通問題は学年で統一（記述は各担当で採点）\n採点基準は事前に学年で確認する' },
+      { t: 'h', text: '日程' },
+      { t: 'table', head: true, rows: [['作業', '期限', '担当'], ['原案提出', '考査2週間前', '各担当'], ['相互確認', '考査1週間前', '学年主任'], ['印刷', '考査3日前', '全員']] },
+      { t: 'p', text: '詳細は下のリンクを参照してください。' },
+      { t: 'link', label: '考査実施要領（例）', url: 'https://example.com/' } ] },
+    { id: 'Nsample2', title: 'リンク集・連絡先', color: '#dbeafe', blocks: [
+      { t: 'p', text: '年度の初めに確認しておく資料。URL をそのまま書いてもリンクになります: https://example.com/' },
+      { t: 'link', label: '教科の共有フォルダ', url: 'https://example.com/folder' },
+      { t: 'link', label: '年間指導計画', url: 'https://example.com/plan' } ] }
+  ];
+  const notes = [], notebody = [];
+  defs.forEach((d, i) => {
+    notes.push({ id: d.id, title: d.title, color: d.color, order: i + 1, at: 'サンプル' });
+    splitText_(JSON.stringify(d.blocks), NOTE_CHUNK).forEach((text, k) => notebody.push({ id: d.id, seq: k + 1, text: text }));
+  });
+  return { notes: notes, notebody: notebody };
 }
 
 /** サンプルデータをシートに書き込む（既存の内容は置き換わる） */

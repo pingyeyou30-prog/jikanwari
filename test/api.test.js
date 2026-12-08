@@ -6,8 +6,8 @@ const { newEnv, run, tablesOf } = require('./helpers.js');
 test('空のスプレッドシートで起動すると必要なシートが作られる', () => {
   const env = newEnv({ sample: false });
   const r = env.call('api_load');
-  assert.deepEqual(Object.values(r.tables).map(t => t.length), [0, 0, 0, 0, 0, 0, 0, 0, 0]);
-  assert.deepEqual(env.ss.getSheets().map(s => s.getName()), ['教員', '講座', '基本時間割', '期間', '日程', '時限', '色', '目印', '変更']);
+  assert.deepEqual(Object.values(r.tables).map(t => t.length), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(env.ss.getSheets().map(s => s.getName()), ['教員', '講座', '基本時間割', '期間', '日程', '時限', '色', '目印', '掲示板', '掲示板内容', '変更']);
   assert.deepEqual(env.ss.getSheetByName('期間').getRange(1, 1, 1, 3).getValues()[0], ['期間', '初日', '最終日']);
   assert.equal(r.today.length, 10);
 });
@@ -391,4 +391,19 @@ test('目印（＊）: 保存・再読込でき、同じ日・同じ講座の重
   const sh = env.ss.getSheetByName('目印');
   const rule = sh.validations[sh.data[0].indexOf('講座') + 1];
   assert.equal(rule.calls.find(c => c[0] === 'requireValueInRange')[1].c, env.ss.getSheetByName('講座').data[0].indexOf('参照名') + 1);
+});
+
+test('掲示板: サンプルの付箋が入り、本文は空白・改行・絵文字もそのまま保存される。長すぎる本文は拒否', () => {
+  const env = newEnv();
+  const t = env.call('api_load').tables;
+  assert.deepEqual(t.notes.map(n => n.title), ['定期考査の申し合わせ', 'リンク集・連絡先']);
+  assert.ok(t.notebody.every(b => b.id && b.seq >= 1));
+  // 前後の空白・改行・絵文字も保つ（本文の断片は trim しない）
+  const text = '  [{"t":"p","text":"行1\n  行2 😀 "}]  ';
+  const r = env.call('api_saveTable', 'notebody', [{ id: 'Nx', seq: 1, text }]);
+  assert.equal(r.rows[0].text, text);
+  assert.equal(env.call('api_load').tables.notebody[0].text, text);
+  assert.throws(() => env.call('api_saveTable', 'notebody', [{ id: 'Nx', seq: 1, text: 'あ'.repeat(49001) }]), /「掲示板内容」シート: 1行目: 本文が長すぎます/);
+  assert.throws(() => env.call('api_saveTable', 'notes', [{ title: 'ID なし' }]), /付箋ID.*必須/);
+  assert.deepEqual(env.call('api_saveTable', 'notes', [{ id: 'Nx', title: '', color: '#FEF9C3', order: 2, at: '2026-12-08 10:00' }]).rows[0].color, '#FEF9C3');   // タイトルは空でも可
 });

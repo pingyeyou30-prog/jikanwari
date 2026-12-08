@@ -57,11 +57,12 @@ kbd { border: 1px solid var(--line-strong); border-bottom-width: 2px; border-rad
 label.f { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); font-weight: 600; }
 label.f > input, label.f > select { font-weight: 400; color: var(--ink); }
 label.chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-input[type=text], input[type=number], input[type=date], input[type=time], select {
+input[type=text], input[type=number], input[type=date], input[type=time], input[type=search], textarea, select {
   background: var(--panel); border: 1px solid var(--line-strong); border-radius: 7px; padding: 6px 9px; min-height: 34px; max-width: 100%;
 }
 input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
-input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+textarea { font: inherit; resize: vertical; }
+input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .btn { appearance: none; cursor: pointer; border: 1px solid var(--line-strong); background: var(--panel); color: var(--ink); border-radius: 7px; padding: 6px 12px; min-height: 34px; font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; }
 .btn:hover { background: var(--accent-weak); }
@@ -219,6 +220,46 @@ input.bad { border-color: var(--bad); background: var(--bad-weak); }
 .cd .mk.s { background: var(--ok); color: #fff; } .cd .mk.e { background: var(--bad); color: #fff; bottom: 14px; }
 .cd .mk.s + .mk.e { bottom: 14px; }
 .cd .mk.o { color: var(--bad); right: auto; left: 3px; bottom: 1px; } .cd .mk.p { color: var(--warn); right: auto; left: 3px; }
+
+/* 掲示板（付箋） */
+.board { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 24px 20px; padding: 8px 4px 24px; }
+.board-empty { grid-column: 1 / -1; }
+.sticky { position: relative; display: flex; flex-direction: column; min-height: 160px; background: var(--sc); color: #1c2234; border-radius: 3px 3px 12px 3px; cursor: pointer; user-select: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .14), 0 8px 16px rgba(0, 0, 0, .08); transform: rotate(var(--rot, 0deg)); transition: transform .12s, box-shadow .12s; }
+.sticky:hover, .sticky:focus-visible { transform: rotate(0) translateY(-3px); box-shadow: 0 2px 3px rgba(0, 0, 0, .16), 0 12px 22px rgba(0, 0, 0, .14); }
+.sticky::after { content: ''; position: absolute; right: 0; bottom: 0; width: 24px; height: 24px; border-radius: 0 0 12px 0; background: linear-gradient(135deg, transparent 50%, rgba(0, 0, 0, .13) 50%); }
+.sticky.dragging { opacity: .45; } .sticky.over { outline: 3px dashed var(--accent); outline-offset: 3px; }
+.st-tab { padding: 9px 14px 7px; font-weight: 800; font-size: 14px; line-height: 1.35; background: color-mix(in srgb, var(--sc) 82%, #000); border-radius: 3px 3px 0 0; border-bottom: 2px dashed rgba(0, 0, 0, .18); overflow-wrap: anywhere; }
+.st-body { flex: 1; padding: 10px 14px; font-size: 13px; line-height: 1.55; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.st-foot { display: flex; justify-content: space-between; gap: 8px; padding: 0 30px 0 14px; font-size: 11px; color: rgba(28, 34, 52, .65); }
+@media (prefers-color-scheme: dark) {
+  .sticky { background: color-mix(in srgb, var(--sc) 30%, var(--panel)); color: var(--ink); }
+  .st-tab { background: color-mix(in srgb, var(--sc) 48%, var(--panel)); }
+  .st-foot { color: var(--muted); }
+}
+.dialog.wide { width: min(940px, 100%); }
+.dialog.note { background: color-mix(in srgb, var(--sc) 24%, var(--panel)); border-top: 10px solid var(--sc); }
+.nd-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 6px; }
+.nd-title { font-size: 20px; font-weight: 800; overflow-wrap: anywhere; }
+.nd-title-in { flex: 1 1 280px; font-size: 18px; font-weight: 800; min-height: 40px; }
+.nb-h { font-size: 16px; margin: 16px 0 6px; padding-bottom: 4px; border-bottom: 2px solid var(--sc); }
+.nb-p { white-space: pre-wrap; margin: 6px 0; overflow-wrap: anywhere; }
+.nb-ul { margin: 6px 0; padding-left: 22px; overflow-wrap: anywhere; }
+.nb-link { display: inline-block; padding: 3px 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--panel); font-weight: 700; text-decoration: none; color: var(--accent); }
+.nb-link:hover { background: var(--accent-weak); }
+.nb-p a, .nb-ul a, .nbt a { color: var(--accent); overflow-wrap: anywhere; }
+.nb-tw { overflow: auto; margin: 8px 0; max-width: 100%; }
+.nbt { border-collapse: collapse; min-width: 40%; }
+.nbt th, .nbt td { border: 1px solid var(--line-strong); padding: 5px 10px; text-align: left; vertical-align: top; white-space: pre-wrap; background: var(--panel); }
+.nbt th { background: color-mix(in srgb, var(--sc) 55%, var(--panel)); }
+.blk { border: 1px dashed var(--line-strong); border-radius: 8px; padding: 8px 10px 10px; margin: 10px 0; background: var(--panel); }
+.blk-bar { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
+.nb-in, .nb-ta { width: 100%; }
+.nbt.edit td { padding: 2px; border: 0; background: none; }
+.nbt.edit td.hd input { font-weight: 700; background: color-mix(in srgb, var(--sc) 40%, var(--panel)); }
+.nbt.edit input { width: 140px; min-height: 30px; padding: 3px 6px; }
+.nbt.edit td.x { width: 1%; }
+.addbar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 10px 0; padding: 10px; border: 1px dashed var(--line-strong); border-radius: 8px; }
 
 @media (max-width: 700px) { .main { padding: 10px; } .panel { padding: 12px; } }
 @media print { .top, .toasts, .bar, .no-print, .ctx { display: none !important; } .panel { box-shadow: none; } .tablewrap { max-height: none; overflow: visible; } }
@@ -610,6 +651,115 @@ function courseGroupIndex_(courses) {
   return courses.map((c, i) => { if (i > 0 && diff(courses[i - 1], c) >= 2) g++; return g; });
 }
 
+/* ---------------------------------------------------------------- 掲示板（付箋） */
+/*
+ * 付箋 = { id, title, color, order, at, blocks }。blocks は次のブロックの並び:
+ *   { t:'h', text }                    見出し
+ *   { t:'p', text }                    文章（URL は自動でリンクになる）
+ *   { t:'ul', text }                   箇条書き（1行に1項目）
+ *   { t:'table', head, rows:[[..]] }   表（head=1行目を見出しにする）
+ *   { t:'link', label, url }           リンク
+ * シートには、付箋の一覧（掲示板）と、本文の JSON を NOTE_CHUNK 文字ずつに分けた断片（掲示板内容）で保存する。
+ */
+const NOTE_CHUNK = 30000;
+const NOTE_BLOCK_TYPES = { h: '見出し', p: '文章', ul: '箇条書き', table: '表', link: 'リンク' };
+
+/** 文字列を n 文字ずつに分ける（絵文字などのサロゲートペアを途中で切らない） */
+function splitText_(str, n) {
+  const out = [];
+  for (let i = 0; i < str.length;) {
+    let e = Math.min(i + n, str.length);
+    if (e < str.length && str.charCodeAt(e - 1) >= 0xD800 && str.charCodeAt(e - 1) <= 0xDBFF) e--;
+    out.push(str.slice(i, e)); i = e;
+  }
+  return out.length ? out : [''];
+}
+
+function newNoteId_() { return 'N' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+function newBlock_(type) {
+  switch (type) {
+    case 'h': return { t: 'h', text: '' };
+    case 'ul': return { t: 'ul', text: '' };
+    case 'table': return { t: 'table', head: true, rows: [['', '', ''], ['', '', '']] };
+    case 'link': return { t: 'link', label: '', url: '' };
+    default: return { t: 'p', text: '' };
+  }
+}
+
+/** 表データ（掲示板・掲示板内容）から付箋の一覧を作る。本文が壊れていても内容を消さないよう raw に残す */
+function notesFromTables_(T) {
+  const bodies = {};
+  (T.notebody || []).slice().sort((a, b) => Number(a.seq) - Number(b.seq)).forEach(r => { bodies[r.id] = (bodies[r.id] || '') + (r.text || ''); });
+  return (T.notes || []).filter(r => r.id).map((r, i) => {
+    let blocks = [], broken = false;
+    const raw = bodies[r.id] || '';
+    if (raw) {
+      try { const v = JSON.parse(raw); blocks = Array.isArray(v) ? v.filter(b => b && typeof b === 'object' && NOTE_BLOCK_TYPES[b.t]) : []; } catch (e) { broken = true; }
+    }
+    const ord = r.order === '' || r.order == null ? i + 1 : Number(r.order);
+    return { id: String(r.id), title: r.title || '', color: /^#[0-9a-fA-F]{6}$/.test(r.color || '') ? r.color : '', order: ord, at: r.at || '', blocks: blocks, broken: broken, raw: broken ? raw : '' };
+  }).sort((a, b) => a.order - b.order);
+}
+
+/** 付箋の一覧を、保存用の2つの表（掲示板・掲示板内容）にする */
+function tablesFromNotes_(notes) {
+  const ns = [], bs = [];
+  notes.forEach((n, i) => {
+    ns.push({ id: n.id, title: n.title || '', color: n.color || '', order: i + 1, at: n.at || '' });
+    splitText_(n.broken ? n.raw : JSON.stringify(n.blocks), NOTE_CHUNK).forEach((text, k) => bs.push({ id: n.id, seq: k + 1, text: text }));
+  });
+  return { notes: ns, notebody: bs };
+}
+
+/** http(s) と mailto のリンクだけを許す（javascript: などは不可）。許さない場合は空文字 */
+function safeUrl_(u) { const t = String(u || '').trim(); return /^(https?:\/\/|mailto:)/i.test(t) ? t : ''; }
+
+/** 文章中の URL をリンクにした HTML（それ以外は escape する。esc は画面側の関数を渡す） */
+function linkify_(raw, esc) {
+  const re = /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&*+,;=%()]+/g;
+  let out = '', last = 0, m;
+  raw = String(raw == null ? '' : raw);
+  while ((m = re.exec(raw))) {
+    let url = m[0], tail = '';
+    const tr = /[.,;:!?)\]]+$/.exec(url);                 // 文末の句読点・閉じ括弧はリンクに含めない
+    if (tr) { tail = tr[0]; url = url.slice(0, -tail.length); }
+    out += esc(raw.slice(last, m.index)) + '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(url) + '</a>' + esc(tail);
+    last = m.index + m[0].length;
+  }
+  return out + esc(raw.slice(last));
+}
+
+/** 付箋の一覧に出す要約（最初の文章・表の1行目・リンク名） */
+function noteSnippet_(n) {
+  const text = b => String(b.text || '').replace(/\s+/g, ' ').trim();
+  for (const b of n.blocks) {                                  // 見出し以外の最初の内容を優先
+    if (b.t === 'p' || b.t === 'ul') { const t = text(b); if (t) return t.slice(0, 110); }
+    if (b.t === 'table' && b.rows && b.rows[0]) { const t = b.rows[0].join(' | ').trim(); if (t.replace(/\|/g, '').trim()) return t.slice(0, 110); }
+    if (b.t === 'link') { const t = (b.label || b.url || '').trim(); if (t) return '↗ ' + t.slice(0, 100); }
+  }
+  for (const b of n.blocks) if (b.t === 'h' && text(b)) return text(b).slice(0, 110);
+  return '';
+}
+
+/** 検索用の全文（タイトル＋すべてのブロックの文字） */
+function noteSearchText_(n) {
+  const parts = [n.title];
+  n.blocks.forEach(b => {
+    if (b.text) parts.push(b.text);
+    if (b.label) parts.push(b.label);
+    if (b.url) parts.push(b.url);
+    if (b.rows) b.rows.forEach(r => parts.push(r.join(' ')));
+  });
+  return parts.join('\n');
+}
+
+/** 貼り付けられたタブ区切り・改行区切りの文字列（スプレッドシートからのコピー）を表の行に分ける */
+function parseTsv_(text) {
+  const rows = String(text).replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map(l => l.split('\t'));
+  return rows;
+}
+
 /* ---------------------------------------------------------------- カレンダー予定 */
 function hash_(str) {
   let h = 5381;
@@ -711,14 +861,15 @@ function nowStr() {
 }
 
 /* =========================================================== 状態とデータ */
-const TABS = [['tt', '時間割'], ['cnt', '授業時数'], ['cal', 'カレンダー連携'], ['mst', 'マスタ']];
+const TABS = [['tt', '時間割'], ['cnt', '授業時数'], ['board', '掲示板'], ['cal', 'カレンダー連携'], ['mst', 'マスタ']];
 const S = {
   boot: null, T: null, m: null, ctx: null, tab: 'tt',
   tt: { mode: 'teacher', who: '', week: '', sel: '' },
   cnt: { termNo: 0, teacher: '' },
   cal: { termNo: 0, merge: true, future: false, results: [], running: false },
   mst: { key: 'teachers', rows: null, dirty: false },
-  cld: { year: 0, termNo: 1, tool: '' }
+  cld: { year: 0, termNo: 1, tool: '' },
+  board: { notes: [], q: '', edit: false }
 };
 let D = null;          // 開いているダイアログの状態
 let ctxItems = [];     // 右クリックメニューの項目
@@ -751,6 +902,7 @@ function adoptLoad(r) {
     if (changed) { S.T[k] = rows; moved.push(k); }
   });
   if (moved.length) { rebuild(); moved.forEach(persist); }
+  boardLoad();
 }
 const blocked = new Set();   // 読み込みに失敗した表（上書きして消さないよう、保存しない）
 
@@ -772,7 +924,7 @@ let saving = false, idleWaiters = [], saveErr = '';
 function setSaveState() {
   const el = $('#save');
   if (!el) return;
-  if (saving || dirtyKeys.size) { el.textContent = '保存中…'; el.className = 'save busy'; }
+  if (saving || dirtyKeys.size || boardTimer) { el.textContent = '保存中…'; el.className = 'save busy'; }
   else if (saveErr) { el.textContent = '保存に失敗'; el.className = 'save bad'; }
   else { el.textContent = '保存済み'; el.className = 'save'; }
 }
@@ -806,8 +958,8 @@ function commit(key) { rebuild(); persist(key); render(); }
 function render() {
   $('#tabs').innerHTML = TABS.map(([k, l]) => '<button class="tab" role="tab" data-act="tab" data-v="' + k + '" aria-selected="' + (S.tab === k) + '">' + l + '</button>').join('');
   const empty = !S.m.courses.length && !S.m.teachers.length && !S.m.base.length;
-  const v = { tt: viewTT, cnt: viewCnt, cal: viewCal, mst: viewMst }[S.tab];
-  $('#main').innerHTML = problemBanner() + (empty && S.tab !== 'mst' ? viewWelcome() : v());
+  const v = { tt: viewTT, cnt: viewCnt, board: viewBoard, cal: viewCal, mst: viewMst }[S.tab];
+  $('#main').innerHTML = problemBanner() + (empty && S.tab !== 'mst' && S.tab !== 'board' ? viewWelcome() : v());
 }
 
 function viewWelcome() {
@@ -980,14 +1132,17 @@ function toggleMark(courseKey, date) {
 }
 
 /* ---- ダイアログ（コマを追加 / 他のコマと交換） */
-function openModal(html) {
+function openModal(html, cls, style) {
   const m = $('#modal');
-  m.innerHTML = '<div class="dialog" role="dialog" aria-modal="true">' + html + '</div>';
+  m.innerHTML = '<div class="dialog' + (cls ? ' ' + cls : '') + '"' + (style ? ' style="' + style + '"' : '') + ' role="dialog" aria-modal="true">' + html + '</div>';
   m.hidden = false;
   const f = m.querySelector('[autofocus]') || m.querySelector('select, input, button');
   if (f) f.focus();
 }
-function closeModal() { $('#modal').hidden = true; $('#modal').innerHTML = ''; D = null; }
+function closeModal() {
+  $('#modal').hidden = true; $('#modal').innerHTML = ''; D = null;
+  if (boardOpen) { boardOpen = ''; S.board.edit = false; if (boardTimer) boardSaveNow(); if (S.tab === 'board') render(); }   // 付箋を閉じたら保存して一覧を更新
+}
 
 function periodOptions(val) {
   return S.m.periods.slice().sort((a, b) => a.period - b.period).map(p => '<option value="' + p.period + '"' + (Number(val) === p.period ? ' selected' : '') + '>' + p.period + '限（' + esc(p.start) + '〜' + esc(p.end) + '）</option>').join('');
@@ -1146,6 +1301,233 @@ function viewCnt() {
   }
   return h + '</tbody></table></div></div>';
 }
+
+/* =========================================================== 掲示板（付箋） */
+let boardTimer = null;     // 編集内容の保存待ち（入力が止まってから保存する）
+let boardOpen = '';        // 開いている付箋のID
+const NOTE_COLORS = SUBJECT_PALETTE;
+const noteById = id => S.board.notes.find(n => n.id === id);
+const noteHash = id => parseInt(hash_(String(id)), 16) || 0;
+const noteColor = n => n.color || NOTE_COLORS[noteHash(n.id) % 15];
+
+function boardLoad() { S.board.notes = notesFromTables_(S.T); }
+
+/** 付箋を保存する（掲示板・掲示板内容の2つの表） */
+function boardSaveNow() {
+  clearTimeout(boardTimer); boardTimer = null;
+  const t = tablesFromNotes_(S.board.notes);
+  S.T.notes = t.notes; S.T.notebody = t.notebody;
+  persist('notes'); persist('notebody');
+}
+function boardSaveSoon() { clearTimeout(boardTimer); boardTimer = setTimeout(boardSaveNow, 700); setSaveState(); }
+function boardTouch(n) { n.at = nowStr(); boardSaveSoon(); }
+
+function viewBoard() {
+  const b = S.board;
+  return '<div class="panel no-print"><div class="row center"><button class="btn primary" data-act="note-new">＋ 付箋を追加</button>' +
+    '<input type="search" data-ctl="board-q" placeholder="付箋を検索（タイトル・本文）" value="' + esc(b.q) + '" aria-label="付箋を検索" style="min-width:240px">' +
+    '<span class="spacer"></span><button class="btn" data-act="board-reload">最新に更新</button></div>' +
+    '<p class="hint">教員間の申し合わせなどを、内容ごとに「付箋」に残せます。<b>付箋をクリック</b>すると詳細を確認・編集できます（見出し・文章・箇条書き・表・リンクを自由に並べられます。URL はそのままリンクになります）。付箋は<b>ドラッグで並べ替え</b>できます。内容は自動で保存され、全員で共有されます。</p></div>' +
+    '<div id="board-grid" class="board">' + boardGridHtml() + '</div>';
+}
+
+function boardGridHtml() {
+  const q = S.board.q.trim().toLowerCase();
+  const list = S.board.notes.filter(n => !q || noteSearchText_(n).toLowerCase().indexOf(q) >= 0);
+  if (!S.board.notes.length) return '<div class="empty board-empty">まだ付箋がありません。「＋ 付箋を追加」から作れます。</div>';
+  if (!list.length) return '<div class="empty board-empty">「' + esc(S.board.q) + '」に合う付箋はありません。</div>';
+  return list.map(n => {
+    const cnt = {}; n.blocks.forEach(b => { cnt[b.t] = (cnt[b.t] || 0) + 1; });
+    const meta = ['table', 'link'].filter(k => cnt[k]).map(k => NOTE_BLOCK_TYPES[k] + ' ' + cnt[k]).join('　');
+    const rot = ((noteHash(n.id) % 5) - 2) * 0.5;
+    return '<div class="sticky" draggable="true" tabindex="0" role="button" data-act="note-open" data-nid="' + esc(n.id) + '" style="--sc:' + noteColor(n) + ';--rot:' + rot + 'deg">' +
+      '<div class="st-tab">' + esc(n.title || '無題') + '</div>' +
+      '<div class="st-body">' + (n.broken ? '<span class="badge bad">内容を読み取れません</span>' : esc(noteSnippet_(n)) || '<span class="muted">（内容なし）</span>') + '</div>' +
+      '<div class="st-foot"><span>' + esc(n.at ? n.at.slice(0, 16) : '') + '</span><span>' + esc(meta) + '</span></div></div>';
+  }).join('');
+}
+
+function openNote(id, edit) { boardOpen = id; S.board.edit = !!edit; renderNote(); }
+
+/** 読み取り用の表示（URL は自動でリンクになる） */
+function blockView(b) {
+  const lk = t => linkify_(t, esc);
+  switch (b.t) {
+    case 'h': return '<h3 class="nb-h">' + esc(b.text || '') + '</h3>';
+    case 'p': return '<p class="nb-p">' + lk(b.text) + '</p>';
+    case 'ul': return '<ul class="nb-ul">' + String(b.text || '').split('\n').filter(x => x.trim()).map(x => '<li>' + lk(x) + '</li>').join('') + '</ul>';
+    case 'table': {
+      const rows = b.rows || [];
+      return '<div class="nb-tw"><table class="nbt">' + rows.map((r, i) => '<tr>' + r.map(c => (b.head && i === 0 ? '<th>' : '<td>') + lk(c) + (b.head && i === 0 ? '</th>' : '</td>')).join('') + '</tr>').join('') + '</table></div>';
+    }
+    case 'link': {
+      const u = safeUrl_(b.url);
+      return u ? '<p class="nb-p"><a class="nb-link" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(b.label || b.url) + ' ↗</a></p>'
+        : '<p class="nb-p muted">' + esc(b.label || '') + '（URL が正しくありません: ' + esc(b.url || '空') + '）</p>';
+    }
+  }
+  return '';
+}
+
+/** 編集用の入力欄 */
+function blockEdit(b, i, total) {
+  const at = ' data-bi="' + i + '"';
+  let ed = '';
+  if (b.t === 'h') ed = '<input type="text" class="nb-in" data-nbf="text"' + at + ' value="' + esc(b.text) + '" placeholder="見出し">';
+  else if (b.t === 'p') ed = '<textarea class="nb-ta" rows="5" data-nbf="text"' + at + ' placeholder="文章（URL はそのままリンクになります）">' + esc(b.text) + '</textarea>';
+  else if (b.t === 'ul') ed = '<textarea class="nb-ta" rows="5" data-nbf="text"' + at + ' placeholder="1行に1項目">' + esc(b.text) + '</textarea>';
+  else if (b.t === 'link') ed = '<div class="row"><label class="f grow">表示名<input type="text" data-nbf="label"' + at + ' value="' + esc(b.label) + '" placeholder="例: 年間指導計画"></label>' +
+    '<label class="f" style="flex:2 1 260px">URL<input type="text" data-nbf="url"' + at + ' value="' + esc(b.url) + '" placeholder="https://…"></label></div>';
+  else if (b.t === 'table') {
+    const rows = b.rows || [];
+    const w = rows.reduce((a, r) => Math.max(a, r.length), 0);
+    ed = '<div class="nb-tw"><table class="nbt edit">' + rows.map((r, ri) => '<tr>' + r.map((c, ci) => '<td class="' + (b.head && ri === 0 ? 'hd' : '') + '"><input type="text" data-tc="1"' + at + ' data-r="' + ri + '" data-c="' + ci + '" value="' + esc(c) + '"></td>').join('') +
+      '<td class="x"><button class="btn sm ghost" data-act="tbl-rowdel"' + at + ' data-r="' + ri + '" title="この行を削除" aria-label="この行を削除">✕</button></td></tr>').join('') +
+      '<tr class="xr">' + Array.from({ length: w }, (_, ci) => '<td class="x"><button class="btn sm ghost" data-act="tbl-coldel"' + at + ' data-c="' + ci + '" title="この列を削除" aria-label="この列を削除">✕</button></td>').join('') + '<td></td></tr></table></div>' +
+      '<div class="row center" style="margin-top:6px"><button class="btn sm" data-act="tbl-row"' + at + '>＋ 行</button><button class="btn sm" data-act="tbl-col"' + at + '>＋ 列</button>' +
+      '<label class="chk small"><input type="checkbox" data-nbf="head"' + at + (b.head ? ' checked' : '') + '> 1行目を見出しにする</label>' +
+      '<span class="hint" style="margin:0">スプレッドシートの範囲をコピーして、セルに貼り付けると表になります</span></div>';
+  }
+  return '<div class="blk"><div class="blk-bar"><b>' + NOTE_BLOCK_TYPES[b.t] + '</b><span class="spacer"></span>' +
+    '<button class="btn sm" data-act="blk-up"' + at + (i === 0 ? ' disabled' : '') + ' title="上へ">↑</button><button class="btn sm" data-act="blk-down"' + at + (i === total - 1 ? ' disabled' : '') + ' title="下へ">↓</button>' +
+    '<button class="btn sm danger" data-act="blk-del"' + at + '>削除</button></div>' + ed + '</div>';
+}
+
+function renderNote() {
+  const n = noteById(boardOpen);
+  if (!n) { boardOpen = ''; return closeModal(); }
+  const ed = S.board.edit;
+  let h = '';
+  if (ed) {
+    h += '<div class="nd-head"><input type="text" class="nd-title-in" data-nb="title" value="' + esc(n.title) + '" placeholder="付箋のタイトル（例: 定期考査の申し合わせ）" aria-label="タイトル"><button class="btn primary" data-act="note-done">完了</button></div>' +
+      '<div class="pal" style="margin:8px 0 4px"><span class="muted small">付箋の色</span>' + NOTE_COLORS.map(c => '<button class="sw' + (c.toLowerCase() === noteColor(n).toLowerCase() ? ' on' : '') + '" style="--c:' + c + '" data-act="note-color" data-color="' + c + '" aria-label="' + c + '"></button>').join('') + '</div>';
+    if (n.broken) h += '<div class="note bad">この付箋の内容を読み取れませんでした（「掲示板内容」シートの本文が壊れている可能性があります）。<button class="btn sm" data-act="note-reset">内容を空にして編集を始める</button></div>';
+    else {
+      h += '<div class="nd-body">' + n.blocks.map((b, i) => blockEdit(b, i, n.blocks.length)).join('') + '</div>' +
+        '<div class="addbar"><span class="muted small">ブロックを追加:</span>' + Object.keys(NOTE_BLOCK_TYPES).map(t => '<button class="btn sm" data-act="blk-add" data-t="' + t + '">＋ ' + NOTE_BLOCK_TYPES[t] + '</button>').join('') + '</div>';
+    }
+    h += '<div class="actions" style="justify-content:space-between"><div class="row center"><button class="btn danger" data-act="note-del">この付箋を削除</button><button class="btn" data-act="note-prev">◀ 前へ</button><button class="btn" data-act="note-next">後ろへ ▶</button></div><span class="muted small">入力は自動で保存されます</span></div>';
+  } else {
+    h += '<div class="nd-head"><h2 class="nd-title">' + esc(n.title || '無題') + '</h2><div class="row center"><button class="btn primary" data-act="note-edit">編集</button><button class="btn" data-act="note-close">閉じる</button></div></div>' +
+      (n.broken ? '<div class="note bad">この付箋の内容を読み取れませんでした。「編集」から内容を空にして作り直せます。</div>'
+        : '<div class="nd-body">' + (n.blocks.length ? n.blocks.map(blockView).join('') : '<p class="muted">（まだ内容がありません。「編集」から追加できます）</p>') + '</div>') +
+      '<p class="muted small" style="margin:14px 0 0">最終更新: ' + esc(n.at || '—') + '</p>';
+  }
+  openModal(h, 'wide note', '--sc:' + noteColor(n));
+}
+
+function boardInput(el) {
+  const n = noteById(boardOpen); if (!n) return;
+  const b = el.dataset.bi !== undefined ? n.blocks[Number(el.dataset.bi)] : null;
+  if (el.dataset.nb === 'title') n.title = el.value;
+  else if (el.dataset.tc !== undefined && b) b.rows[Number(el.dataset.r)][Number(el.dataset.c)] = el.value;
+  else if (el.dataset.nbf && b && el.dataset.nbf !== 'head') b[el.dataset.nbf] = el.value;
+  boardTouch(n);
+}
+
+function tableNormalize(b) {
+  const w = Math.max(1, ...b.rows.map(r => r.length));
+  b.rows = b.rows.map(r => { const x = r.slice(); while (x.length < w) x.push(''); return x; });
+}
+
+async function boardAction(act, el) {
+  const n = noteById(boardOpen);
+  const bi = el.dataset.bi !== undefined ? Number(el.dataset.bi) : -1;
+  const done = () => { boardTouch(n); renderNote(); };
+  switch (act) {
+    case 'note-edit': S.board.edit = true; renderNote(); break;
+    case 'note-done': boardSaveNow(); S.board.edit = false; renderNote(); break;
+    case 'note-close': closeModal(); break;
+    case 'note-color': n.color = el.dataset.color; done(); break;
+    case 'note-reset': n.broken = false; n.raw = ''; n.blocks = [newBlock_('p')]; done(); break;
+    case 'note-prev': case 'note-next': {
+      const arr = S.board.notes, i = arr.indexOf(n), j = act === 'note-prev' ? i - 1 : i + 1;
+      if (j >= 0 && j < arr.length) { arr.splice(i, 1); arr.splice(j, 0, n); boardSaveSoon(); toast('並びを変更しました'); }
+      break;
+    }
+    case 'note-del': {
+      const id = n.id;
+      const yes = await ask('付箋を削除しますか？', '<p>「<b>' + esc(n.title || '無題') + '</b>」を削除します。内容は元に戻せません。</p>', '削除する', true);
+      if (!yes) { openNote(id, true); break; }
+      S.board.notes = S.board.notes.filter(x => x.id !== id); boardSaveNow(); render(); toast('付箋を削除しました', 'ok');
+      break;
+    }
+    case 'blk-add': n.blocks.push(newBlock_(el.dataset.t)); boardTouch(n); renderNote();
+      { const last = document.querySelectorAll('.blk'); const f = last[last.length - 1] && last[last.length - 1].querySelector('input, textarea'); if (f) f.focus(); } break;
+    case 'blk-del': n.blocks.splice(bi, 1); done(); break;
+    case 'blk-up': if (bi > 0) { [n.blocks[bi - 1], n.blocks[bi]] = [n.blocks[bi], n.blocks[bi - 1]]; done(); } break;
+    case 'blk-down': if (bi < n.blocks.length - 1) { [n.blocks[bi + 1], n.blocks[bi]] = [n.blocks[bi], n.blocks[bi + 1]]; done(); } break;
+    case 'tbl-row': { const b = n.blocks[bi]; b.rows.push(new Array(Math.max(1, b.rows[0] ? b.rows[0].length : 1)).fill('')); done(); break; }
+    case 'tbl-col': { const b = n.blocks[bi]; b.rows.forEach(r => r.push('')); done(); break; }
+    case 'tbl-rowdel': { const b = n.blocks[bi]; if (b.rows.length > 1) b.rows.splice(Number(el.dataset.r), 1); done(); break; }
+    case 'tbl-coldel': { const b = n.blocks[bi]; if (b.rows[0] && b.rows[0].length > 1) b.rows.forEach(r => r.splice(Number(el.dataset.c), 1)); done(); break; }
+  }
+}
+
+function newNote() {
+  const id = newNoteId_();
+  S.board.notes.push({ id: id, title: '', color: NOTE_COLORS[(S.board.notes.length * 4) % 15], order: S.board.notes.length + 1, at: nowStr(), blocks: [newBlock_('p')], broken: false, raw: '' });
+  boardSaveNow();
+  openNote(id, true);
+  const f = document.querySelector('.nd-title-in'); if (f) f.focus();
+}
+
+/** 最新の内容を読み込み直す（ほかの人が編集した付箋を見る） */
+async function reloadBoard() {
+  if (boardTimer) boardSaveNow();
+  await flush();
+  try {
+    const r = await api('api_load');
+    S.T.notes = r.tables.notes; S.T.notebody = r.tables.notebody; boardLoad(); render();
+    toast('最新の内容を読み込みました', 'ok');
+  } catch (e) { fail(e); }
+}
+
+/* ---- 付箋のドラッグ並べ替え */
+let dragId = '';
+document.addEventListener('dragstart', ev => {
+  const st = ev.target.closest && ev.target.closest('.sticky');
+  if (!st) return;
+  dragId = st.dataset.nid; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', dragId); st.classList.add('dragging');
+});
+document.addEventListener('dragend', () => { dragId = ''; document.querySelectorAll('.sticky.dragging, .sticky.over').forEach(e => e.classList.remove('dragging', 'over')); });
+document.addEventListener('dragover', ev => {
+  const st = ev.target.closest && ev.target.closest('.sticky');
+  if (!st || !dragId) return;
+  ev.preventDefault();
+  document.querySelectorAll('.sticky.over').forEach(e => e.classList.remove('over')); st.classList.add('over');
+});
+document.addEventListener('drop', ev => {
+  const st = ev.target.closest && ev.target.closest('.sticky');
+  if (!st || !dragId) return;
+  ev.preventDefault();
+  const arr = S.board.notes, from = arr.findIndex(x => x.id === dragId), to = arr.findIndex(x => x.id === st.dataset.nid);
+  dragId = '';
+  if (from < 0 || to < 0 || from === to) return render();
+  const [mv] = arr.splice(from, 1); arr.splice(to, 0, mv);
+  boardSaveSoon(); render();
+});
+
+/* ---- 表のセルへの貼り付け（スプレッドシートからコピーした範囲を表にする） */
+document.addEventListener('paste', ev => {
+  const el = ev.target;
+  if (!el.dataset || el.dataset.tc === undefined) return;
+  const text = ev.clipboardData ? ev.clipboardData.getData('text') : '';
+  if (!/[\t\n]/.test(text.replace(/\n$/, ''))) return;     // 1セルぶんの貼り付けは、ふつうに入力する
+  ev.preventDefault();
+  const n = noteById(boardOpen), b = n && n.blocks[Number(el.dataset.bi)]; if (!b) return;
+  const r0 = Number(el.dataset.r), c0 = Number(el.dataset.c);
+  parseTsv_(text).forEach((row, i) => row.forEach((v, j) => {
+    while (b.rows.length <= r0 + i) b.rows.push([]);
+    b.rows[r0 + i][c0 + j] = v;
+  }));
+  tableNormalize(b); boardTouch(n); renderNote();
+});
+
+window.addEventListener('beforeunload', ev => {
+  if (boardTimer) boardSaveNow();
+  if (saving || dirtyKeys.size) { ev.preventDefault(); ev.returnValue = ''; }   // 保存が終わっていないときに閉じようとしたら確認する
+});
 
 /* =========================================================== カレンダー連携 */
 function viewCal() {
@@ -1501,6 +1883,9 @@ document.addEventListener('click', async ev => {
   if (!el) return;
   const act = el.dataset.act, v = el.dataset.v;
   switch (act) {
+    case 'note-new': newNote(); break;
+    case 'note-open': openNote(el.dataset.nid, false); break;
+    case 'board-reload': reloadBoard(); break;
     case 'ask-yes': closeModal(); settleAsk(true); break;
     case 'ask-no': closeModal(); settleAsk(false); break;
     case 'dlg-cancel': closeModal(); break;
@@ -1523,6 +1908,8 @@ document.addEventListener('click', async ev => {
     case 'm-reload': S.mst.rows = null; S.mst.dirty = false; render(); break;
     case 'm-save': saveMaster(); break;
     case 'cday': cldClick(el.dataset.date); break;
+    case 'note-edit': case 'note-done': case 'note-close': case 'note-color': case 'note-reset': case 'note-prev': case 'note-next': case 'note-del':
+    case 'blk-add': case 'blk-del': case 'blk-up': case 'blk-down': case 'tbl-row': case 'tbl-col': case 'tbl-rowdel': case 'tbl-coldel': boardAction(act, el); break;
     case 'cld-year': S.cld.year += Number(v); render(); break;
     case 'cld-clear': S.T.terms = S.T.terms.filter(r => Number(r.no) !== S.cld.termNo); commit('terms'); break;
   }
@@ -1553,6 +1940,8 @@ document.addEventListener('submit', ev => { if (ev.target.id === 'dlg') { ev.pre
 
 document.addEventListener('input', ev => {
   const el = ev.target;
+  if (el.dataset.nb !== undefined || el.dataset.nbf !== undefined || el.dataset.tc !== undefined) return boardInput(el);
+  if (el.dataset.ctl === 'board-q') { S.board.q = el.value; $('#board-grid').innerHTML = boardGridHtml(); return; }
   if (el.dataset.d === 'note') { D.note = el.value; dlgRefreshPreview(); }
   else if (el.dataset.r !== undefined && el.dataset.k) {
     if (S.mst.key === 'courses' && el.dataset.k === 'class' && classError_(el.value)) return;   // 不正な入力は保持しない（change で拒否して戻す）
@@ -1568,6 +1957,7 @@ document.addEventListener('input', ev => {
 
 document.addEventListener('change', ev => {
   const el = ev.target;
+  if (el.dataset.nbf === 'head') { const n = noteById(boardOpen), b = n && n.blocks[Number(el.dataset.bi)]; if (b) { b.head = el.checked; boardTouch(n); renderNote(); } return; }
   if (S.tab === 'mst' && S.mst.key === 'courses' && el.dataset.k === 'class') {   // クラス欄: 学年が読み取れない入力は拒否して元に戻す
     const err = classError_(el.value);
     if (err) { toast(err, 'bad'); el.value = S.mst.rows[Number(el.dataset.r)].class || ''; el.classList.remove('dirty'); return; }

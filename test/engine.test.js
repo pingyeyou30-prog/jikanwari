@@ -292,3 +292,56 @@ test('回数表の目印（＊）: 講座ごと・日付ごと。旧形式の講
   assert.equal(by('1-3現').entries.some(e => e.marked), false);                                    // ほかの講座には付かない
   assert.equal(c.every(x => x.entries.every(e => !e.marked || ['2026-06-05', '2026-06-10'].includes(e.date))), true);
 });
+
+test('掲示板: 付箋 ⇄ 保存用の表。長い本文は分割され、絵文字を途中で切らず、壊れた本文は内容を残す', () => {
+  const T = tablesOf(newEnv());
+  const notes = R(`notesFromTables_(T)`);
+  assert.deepEqual(notes.map(n => [n.title, n.blocks.length, n.broken]), [['定期考査の申し合わせ', 6, false], ['リンク集・連絡先', 3, false]]);
+  assert.deepEqual(notes[0].blocks.map(b => b.t), ['h', 'ul', 'h', 'table', 'p', 'link']);
+
+  // 表に戻して、もう一度付箋にしても同じ
+  const back = evalEngine(`(function(){ const n = ${JSON.stringify(notes)}; const t = tablesFromNotes_(n); return notesFromTables_(t); })()`);
+  assert.deepEqual(back.map(n => n.blocks), notes.map(n => n.blocks));
+  assert.deepEqual(back.map(n => n.id), notes.map(n => n.id));
+
+  // 長い本文（30000文字ごとに分割）。境目に絵文字（サロゲートペア）があっても壊れない
+  const big = 'あ'.repeat(29999) + '😀' + 'い'.repeat(31000);
+  const r = evalEngine(`(function(){ const n = [{ id: 'N1', title: 't', color: '', order: 1, at: '', blocks: [{ t: 'p', text: ${JSON.stringify(big)} }] }];
+    const t = tablesFromNotes_(n); const back = notesFromTables_(t);
+    return { parts: t.notebody.length, seqs: t.notebody.map(x => x.seq), ok: back[0].blocks[0].text === ${JSON.stringify(big)}, maxLen: Math.max(...t.notebody.map(x => x.text.length)),
+      lone: t.notebody.some(x => /[\uD800-\uDBFF]$/.test(x.text) || /^[\uDC00-\uDFFF]/.test(x.text)) }; })()`);
+  assert.ok(r.parts >= 3 && r.seqs.join() === '1,2,3'.slice(0, r.parts * 2 - 1));
+  assert.equal(r.ok, true); assert.equal(r.lone, false); assert.ok(r.maxLen <= 30000);
+
+  // 順（seq）がばらばらでも正しく結合。本文が壊れていても内容（raw）を残し、保存し直しても消えない
+  const broken = evalEngine(`(function(){ const t = { notes: [{ id: 'B', title: '壊れ', order: 1 }], notebody: [{ id: 'B', seq: 2, text: 'ってる' }, { id: 'B', seq: 1, text: '{壊れ' }] };
+    const n = notesFromTables_(t); const t2 = tablesFromNotes_(n); return { broken: n[0].broken, raw: n[0].raw, saved: t2.notebody.map(x => x.text).join('') }; })()`);
+  assert.deepEqual(broken, { broken: true, raw: '{壊れってる', saved: '{壊れってる' });
+  assert.deepEqual(evalEngine(`tablesFromNotes_([{ id: 'E', title: '', color: '', order: 1, at: '', blocks: [] }]).notebody`), [{ id: 'E', seq: 1, text: '[]' }]);
+});
+
+test('掲示板: URL の自動リンク・安全なURLだけ許可・要約・検索・表の貼り付け', () => {
+  const lk = t => evalEngine(`linkify_(${JSON.stringify(t)}, s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'))`);
+  assert.equal(lk('見て https://example.com/a?x=1&y=2 です'), '見て <a href="https://example.com/a?x=1&amp;y=2" target="_blank" rel="noopener noreferrer">https://example.com/a?x=1&amp;y=2</a> です');
+  assert.equal(lk('（https://example.com/p）。'), '（<a href="https://example.com/p" target="_blank" rel="noopener noreferrer">https://example.com/p</a>）。');   // 括弧・句点はリンクに含めない
+  assert.equal(lk('<script>alert(1)</script>'), '&lt;script&gt;alert(1)&lt;/script&gt;');                                                       // タグはそのまま文字として出る
+  assert.equal(lk('"https://x.example"'), '&quot;<a href="https://x.example" target="_blank" rel="noopener noreferrer">https://x.example</a>&quot;');
+  const safe = u => evalEngine(`safeUrl_(${JSON.stringify(u)})`);
+  assert.equal(safe(' https://a.example/x '), 'https://a.example/x'); assert.equal(safe('mailto:a@b.example'), 'mailto:a@b.example');
+  for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'ftp://x', '//x.example', '', 'https:/x']) assert.equal(safe(bad), '', bad);
+
+  const note = (blocks, title = 't') => ({ id: 'N', title, blocks });
+  const snip = n => evalEngine(`noteSnippet_(${JSON.stringify(n)})`);
+  assert.equal(snip(note([{ t: 'h', text: '見出し' }, { t: 'p', text: '  本文\n  です ' }])), '本文 です');   // 見出し以外を優先
+  assert.equal(snip(note([{ t: 'h', text: '見出しだけ' }])), '見出しだけ');
+  assert.equal(snip(note([{ t: 'table', rows: [['氏名', '科目'], ['a', 'b']] }])), '氏名 | 科目');
+  assert.equal(snip(note([{ t: 'link', label: '共有', url: 'https://x.example' }])), '↗ 共有');
+  assert.equal(snip(note([])), '');
+  const hit = (n, q) => evalEngine(`noteSearchText_(${JSON.stringify(n)})`).toLowerCase().includes(q.toLowerCase());
+  const n2 = note([{ t: 'table', rows: [['氏名', '科目'], ['平野', '論理国語']] }, { t: 'link', label: '共有フォルダ', url: 'https://drive.example/abc' }], '考査');
+  assert.ok(hit(n2, '考査') && hit(n2, '論理国語') && hit(n2, '共有フォルダ') && hit(n2, 'DRIVE.example') && !hit(n2, '存在しない'));
+  const tsv = t => evalEngine(`parseTsv_(${JSON.stringify(t)})`);
+  assert.deepEqual(tsv('a\tb\r\nc\td\r\n'), [['a', 'b'], ['c', 'd']]);
+  assert.deepEqual(tsv('x'), [['x']]);
+  assert.match(evalEngine('newNoteId_()'), /^N[0-9a-z]+$/);
+});
